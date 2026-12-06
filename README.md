@@ -14,16 +14,22 @@ Early integration work. The reusable PADE module lives under
 already-verified Runtime Conditions demand behind PADE installation and invokes
 the validator-independent `rc-pade bind` boundary.
 
+The maintained reference Coder template is
+[`templates/gcp-development`](templates/gcp-development): a terminal-first
+Debian 12 GCE workspace that consumes the published Registry PADE module and
+keeps trusted RC bindings optional for everyday development.
+
 The original module dogfood remains the historical Experiment 001 result:
 GCE identity, Linux amd64, PADE v0.3.0, and broker-authorized
 `github.repo.read`. Later cross-repository
-[`rc-pade` Experiments 013–014](https://github.com/After-Certainty/rc-pade/tree/main/experiments)
+[`rc-pade` Experiments 013–015](https://github.com/After-Certainty/rc-pade/tree/main/experiments)
 exercised the same pade-coder dynamic bindings contract with PADE v0.4.1,
 module-managed bindings, GCE identity, signed RC handoff verification,
 authorized `github.repo.read`, and broker-denied `github.repo.write`.
 
-The PADE module is also under review for publication in the public Coder
-Registry.
+The PADE module is published in the public Coder Registry as
+`registry.coder.com/after-certainty/pade/coder` version `1.0.0`
+([coder/registry#1166](https://github.com/coder/registry/pull/1166)).
 
 ## Architecture
 
@@ -66,11 +72,37 @@ upstream. `rc-pade` owns platform support/mapping. The underlying runtime owns
 workload identity. PADE consumes that identity and mediates authorized
 capabilities.
 
+## Reference template
+
+[`templates/gcp-development`](templates/gcp-development) is the maintained
+GCP development environment. It demonstrates Registry-based PADE installation,
+optional static or trusted-RC bindings, pinned development tooling, and the
+operational findings from the Experiment 015 dogfood path without making that
+handoff bundle mandatory.
+
+See the [template README](templates/gcp-development/README.md) for
+prerequisites, parameters, lifecycle, and verification.
+
 ## Modules
 
 ### PADE
 
-A Coder template can add PADE with:
+A Coder template can add PADE from the Registry:
+
+```tf
+module "pade" {
+  source  = "registry.coder.com/after-certainty/pade/coder"
+  version = "1.0.0"
+
+  agent_id            = coder_agent.main.id
+  pade_version        = "v0.4.1"
+  broker_endpoint     = var.pade_broker_endpoint
+  broker_identity     = "gce"
+  broker_capabilities = ["github.repo.read"]
+}
+```
+
+Direct Git installation remains available for local module development:
 
 ```tf
 module "pade" {
@@ -162,8 +194,9 @@ This repository owns:
 - trusted local broker binding configuration;
 - optional Coder lifecycle orchestration from **already verified** RC demand to
   `rc-pade bind`;
+- the maintained GCP development reference template;
 - integration tests and examples that prove the Coder/PADE contract;
-- eventually, a Coder Registry contribution.
+- the published Coder Registry PADE module contribution.
 
 It does not own:
 

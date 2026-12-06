@@ -1,0 +1,19 @@
+# Invoked as the workspace user. Cancels any prior schedule, then optionally
+# schedules a host shutdown. The persistent boot disk is not deleted.
+# shellcheck shell=bash
+
+hours='${auto_stop_hours}'
+if [[ ! "$hours" =~ ^[0-9]+$ ]]; then
+  printf 'auto-stop: invalid auto_stop_hours=%s\n' "$hours" >&2
+  exit 1
+fi
+
+sudo shutdown -c 2>/dev/null || true
+if (( hours == 0 )); then
+  printf 'auto-stop: disabled\n'
+  exit 0
+fi
+
+minutes=$((hours * 60))
+sudo shutdown -h "+$${minutes}" "Coder workspace auto-stop after $${hours}h"
+printf 'auto-stop: scheduled_shutdown_in_hours=%s minutes=%s\n' "$hours" "$minutes"

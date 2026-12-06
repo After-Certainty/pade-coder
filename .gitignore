@@ -1,6 +1,7 @@
 # Terraform
 .terraform/
 .terraform.lock.hcl
+!templates/**/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 crash.log

@@ -1,0 +1,56 @@
+SELF="after-certainty-rc-pade-install"
+LOG_DIR="$HOME/.coder-modules/after-certainty/rc-pade-install/logs"
+CACHE_DIR="$HOME/.coder-modules/after-certainty/rc-pade-install/cache"
+BIN_DIR="$HOME/.local/bin"
+SRC_TMP="$CACHE_DIR/work"
+mkdir -p "$LOG_DIR" "$CACHE_DIR" "$BIN_DIR"
+exec {run_lock}>"$CACHE_DIR/run.lock"
+flock "$run_lock"
+exec > >(tee "$LOG_DIR/run.log") 2>&1
+say() { printf 'rc-pade-install: %s\n' "$*"; }
+
+cleanup() {
+  local status=$?
+  rm -rf "$SRC_TMP"
+  if (( status != 0 )); then
+    rm -f "$LOG_DIR/install.ok"
+    say "sync_complete_skipped_after_failure"
+  fi
+}
+trap cleanup EXIT
+rm -rf "$SRC_TMP"
+rm -f "$LOG_DIR/install.ok"
+mkdir -p "$SRC_TMP"
+
+# This sync unit has no prerequisites.
+coder exp sync start "$SELF"
+
+RC_PADE_COMMIT='${rc_pade_bind_commit}'
+RC_PADE_BIN="$BIN_DIR/rc-pade"
+install_workspace_go
+export GOROOT="$GO_ROOT" GOTOOLCHAIN=local GOWORK=off GOENV=off
+export GOCACHE="$SRC_TMP/go-build" GOMODCACHE="$SRC_TMP/go-mod"
+say "go_version_output=$("$GO_ROOT/bin/go" version)"
+
+say "fetching_rc_pade url=https://github.com/After-Certainty/rc-pade/archive/$RC_PADE_COMMIT.tar.gz"
+download_file "https://github.com/After-Certainty/rc-pade/archive/$RC_PADE_COMMIT.tar.gz" "$SRC_TMP/rc-pade.tar.gz" 64
+tar -C "$SRC_TMP" -xzf "$SRC_TMP/rc-pade.tar.gz"
+rm -f "$SRC_TMP/rc-pade.tar.gz"
+RC_PADE_DIR="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d -name 'rc-pade-*' | head -n1 || true)"
+if [ -z "$RC_PADE_DIR" ] || [ ! -f "$RC_PADE_DIR/cmd/rc-pade/bind.go" ]; then
+  say "STOP: pinned rc-pade archive missing cmd/rc-pade/bind.go"
+  exit 1
+fi
+
+say "building_rc_pade src=$RC_PADE_DIR/cmd/rc-pade out=$RC_PADE_BIN"
+(
+  cd "$RC_PADE_DIR"
+  CGO_ENABLED=0 "$GO_ROOT/bin/go" build -mod=readonly -p 2 -trimpath -ldflags='-s -w' -o "$SRC_TMP/rc-pade" ./cmd/rc-pade
+)
+chmod 0700 "$SRC_TMP/rc-pade"
+mv -f "$SRC_TMP/rc-pade" "$RC_PADE_BIN"
+say "materialized dest=$RC_PADE_BIN mode=$(stat -c '%a' "$RC_PADE_BIN") sha256=$(sha256sum "$RC_PADE_BIN" | awk '{print $1}')"
+say "rc_pade_help_bind=$("$RC_PADE_BIN" bind --help 2>&1 | head -n 5 | tr '\n' '|' || true)"
+say "complete"
+: > "$LOG_DIR/install.ok"
+coder exp sync complete "$SELF"

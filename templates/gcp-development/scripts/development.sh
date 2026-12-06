@@ -1,0 +1,41 @@
+# Invoked as the workspace user by a nonblocking Coder startup script.
+# shellcheck shell=bash
+
+releases="$HOME/.local/share/coder-development/releases"
+bin_dir="$HOME/.local/bin"
+mkdir -p "$bin_dir"
+
+mise_version=v2026.11.15
+mise_dir="$releases/mise-$mise_version"
+install_release "$mise_dir" mise \
+  "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64" \
+  e73c31d180fce11e0852f354f112b1b0d7412f666d725fe3fbb39d1dfb147676 binary 100
+ln -sfn "$mise_dir/mise" "$bin_dir/mise"
+
+# Use only the template's global defaults for bootstrap. A project can still
+# override the defaults in normal interactive use after trusting its config.
+(
+  cd /
+  export MISE_CONFIG_DIR=/etc/mise
+  export MISE_GLOBAL_CONFIG_FILE=/etc/mise/config.toml
+  "$bin_dir/mise" install --locked --jobs 1
+)
+
+install_workspace_go
+ln -sfn "$GO_ROOT/bin/go" "$bin_dir/go"
+ln -sfn "$GO_ROOT/bin/gofmt" "$bin_dir/gofmt"
+
+codex_version=0.174.0
+codex_dir="$releases/codex-$codex_version"
+install_release "$codex_dir" bin/codex \
+  "https://github.com/openai/codex/releases/download/rust-v$codex_version/codex-package-x86_64-unknown-linux-musl.tar.gz" \
+  c354d08714521549f1b7f68de00c1eceab1672ef621e803ba056a7a51013 0 220
+ln -sfn "$codex_dir/bin/codex" "$bin_dir/codex"
+
+cursor_version=2026.12.04-3564be9
+cursor_dir="$releases/cursor-$cursor_version"
+install_release "$cursor_dir" cursor-agent \
+  "https://downloads.cursor.com/lab/$cursor_version/linux/x64/agent-cli-package.tar.gz" \
+  49a6a2d2c1aa87ad1156d1e639bdefc679c698e90191f7ef591803824063bc68 1 220
+ln -sfn "$cursor_dir/cursor-agent" "$bin_dir/cursor-agent"
+ln -sfn "$cursor_dir/cursor-agent" "$bin_dir/agent"

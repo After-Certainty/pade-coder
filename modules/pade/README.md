@@ -20,7 +20,7 @@ module "pade" {
 }
 ```
 
-Before publication to the Registry, the module can be consumed directly from Git:
+Direct Git installation remains available for local module development:
 
 ```tf
 module "pade" {
