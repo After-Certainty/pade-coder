@@ -1,0 +1,148 @@
+SELF="after-certainty-rc-trusted-bindings"
+LOG_DIR="$HOME/.coder-modules/after-certainty/rc-trusted-bindings/logs"
+INPUT_DIR="$HOME/.config/pade/rc-downstream"
+HANDOFF_DIR="$INPUT_DIR/handoff"
+EXT_DIR="$HANDOFF_DIR/extensions"
+CACHE_DIR="$HOME/.coder-modules/after-certainty/rc-trusted-bindings/cache"
+BINDINGS_PATH_RAW='${bindings_path}'
+BINDINGS_PATH="$(/usr/bin/python3 -c 'import os,sys; print(os.path.expanduser(sys.argv[1]))' "$BINDINGS_PATH_RAW")"
+case "$BINDINGS_PATH" in
+  "$HOME"/*) ;;
+  *) printf 'Bindings path is outside HOME: %s\n' "$BINDINGS_PATH" >&2; exit 1 ;;
+esac
+
+VERIFIED_PROFILE="$INPUT_DIR/verified-profile.yaml"
+SRC_TMP="$CACHE_DIR/work"
+mkdir -p "$LOG_DIR" "$CACHE_DIR" "$(dirname "$BINDINGS_PATH")"
+exec {run_lock}>"$CACHE_DIR/run.lock"
+flock "$run_lock"
+exec > >(tee "$LOG_DIR/run.log") 2>&1
+say() { printf 'rc-trusted-bindings: %s\n' "$*"; }
+
+fail_closed_bindings() {
+  local tmp="$BINDINGS_PATH.rc-verify-partial"
+  (umask 077; printf '%s\n' 'version: "0.1"' 'capabilities: {}' > "$tmp")
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$BINDINGS_PATH"
+}
+
+cleanup() {
+  local status=$?
+  rm -rf "$SRC_TMP"
+  if (( status != 0 )); then
+    fail_closed_bindings
+    rm -f "$VERIFIED_PROFILE" "$LOG_DIR/handoff.ok" "$LOG_DIR/verify.ok"
+    say "sync_complete_skipped_after_failure"
+  fi
+}
+trap cleanup EXIT
+rm -rf "$SRC_TMP"
+rm -f "$VERIFIED_PROFILE" "$INPUT_DIR/development-session.yaml" \
+  "$LOG_DIR/handoff.ok" "$LOG_DIR/verify.ok"
+fail_closed_bindings
+mkdir -p "$SRC_TMP" "$EXT_DIR"
+
+coder exp sync want "$SELF" ${pade_scripts}
+coder exp sync start "$SELF"
+say "sync_dependencies_satisfied=$SELF <- ${pade_scripts}"
+
+write_b64() {
+  local dest="$1" mode="$2" b64="$3"
+  local tmp
+  tmp="$SRC_TMP/input"
+  printf '%s' "$b64" | base64 -d > "$tmp"
+  chmod "$mode" "$tmp"
+  mv "$tmp" "$dest"
+  say "materialized dest=$dest mode=$(stat -c '%a' "$dest") sha256=$(sha256sum "$dest" | awk '{print $1}')"
+}
+
+# RC producer/CI ownership: signed handoff bundle (Verify() root).
+write_b64 "$HANDOFF_DIR/profile.yaml" 0600 '${rc_input_handoff_profile_b64}'
+write_b64 "$HANDOFF_DIR/evidence.json" 0600 '${rc_input_handoff_evidence_b64}'
+write_b64 "$HANDOFF_DIR/evidence.sig" 0600 '${rc_input_handoff_signature_b64}'
+write_b64 "$EXT_DIR/6f74ec92447e1997fadac6862f6dfc886bc42ea8ec73d1c4e2979d48d49bd157.yaml" 0600 '${rc_input_ext_common_b64}'
+write_b64 "$EXT_DIR/36d3fb00f63f88f003e499153258522d6f8ea63677fb409a2cf3ffd5beb787dc.yaml" 0600 '${rc_input_ext_env_b64}'
+write_b64 "$EXT_DIR/db303fb46325eea8db4196ed83ad8ea6d91f5d49af3e226fea7cfaf1f8b5248d.yaml" 0600 '${rc_input_ext_ga_b64}'
+write_b64 "$EXT_DIR/e6ab6b30b00cee3d345174a4aede0504f72013e5639b1aa23fc5e683995f704f.yaml" 0600 '${rc_input_ext_sc_b64}'
+
+# Platform operator ownership: verification trust + projection inputs.
+# No validation-report.yaml: Experiment 015 binds through rc-pade bind only.
+write_b64 "$INPUT_DIR/trusted.pub" 0644 '${rc_input_trusted_pub_b64}'
+write_b64 "$INPUT_DIR/policy.yaml" 0600 '${rc_input_policy_b64}'
+write_b64 "$INPUT_DIR/allow-capabilities.txt" 0600 '${rc_input_allow_b64}'
+write_b64 "$INPUT_DIR/SOURCE.txt" 0600 '${rc_input_source_b64}'
+mkdir -p "$INPUT_DIR/verify-handoff"
+write_b64 "$INPUT_DIR/verify-handoff/main.go" 0644 '${rc_input_verify_main_b64}'
+
+if [ -e "$INPUT_DIR/signer.key" ]; then
+  say "STOP: private signing key must not be present in workspace inputs"
+  exit 1
+fi
+if [ -e "$INPUT_DIR/validation-report.yaml" ]; then
+  say "removing_stale_validation_report path=$INPUT_DIR/validation-report.yaml"
+  rm -f "$INPUT_DIR/validation-report.yaml"
+fi
+say "packaging_complete"
+
+RC_DEMOS_COMMIT='${rc_demos_commit}'
+GO_PROFILER_COMMIT='${rc_go_rc_profiler_commit}'
+install_workspace_go
+export GOROOT="$GO_ROOT" GOTOOLCHAIN=local GOWORK=off GOENV=off
+export GOCACHE="$SRC_TMP/go-build" GOMODCACHE="$SRC_TMP/go-mod"
+say "go_version_output=$("$GO_ROOT/bin/go" version)"
+
+say "fetching_rc_demos url=https://github.com/runtimeconditions/rc-demos/archive/$RC_DEMOS_COMMIT.tar.gz"
+download_file "https://github.com/runtimeconditions/rc-demos/archive/$RC_DEMOS_COMMIT.tar.gz" "$SRC_TMP/rc-demos.tar.gz" 64
+tar -C "$SRC_TMP" -xzf "$SRC_TMP/rc-demos.tar.gz"
+rm -f "$SRC_TMP/rc-demos.tar.gz"
+RC_DEMOS_DIR="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d -name 'rc-demos-*' | head -n1 || true)"
+if [ -z "$RC_DEMOS_DIR" ] || [ ! -d "$RC_DEMOS_DIR/validated-profile-handoff/handoff" ]; then
+  say "STOP: pinned rc-demos archive missing validated-profile-handoff"
+  exit 1
+fi
+
+say "fetching_go_rc_profiler url=https://github.com/runtimeconditions/go-rc-profiler/archive/$GO_PROFILER_COMMIT.tar.gz"
+download_file "https://github.com/runtimeconditions/go-rc-profiler/archive/$GO_PROFILER_COMMIT.tar.gz" "$SRC_TMP/go-rc-profiler.tar.gz" 64
+tar -C "$SRC_TMP" -xzf "$SRC_TMP/go-rc-profiler.tar.gz"
+rm -f "$SRC_TMP/go-rc-profiler.tar.gz"
+GO_PROFILER_DIR="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d -name 'go-rc-profiler-*' | head -n1 || true)"
+if [ -z "$GO_PROFILER_DIR" ]; then
+  say "STOP: pinned go-rc-profiler archive missing"
+  exit 1
+fi
+# validated-profile-handoff go.mod replace: ../../go-rc-profiler
+ln -sfn "$GO_PROFILER_DIR" "$SRC_TMP/go-rc-profiler"
+
+VERIFY_CMD_DIR="$RC_DEMOS_DIR/validated-profile-handoff/cmd/exp014-verify"
+mkdir -p "$VERIFY_CMD_DIR"
+# Live template source has no //go:build ignore; strip if a repo-hygiene copy is reused.
+sed '/^\/\/go:build ignore$/d' "$INPUT_DIR/verify-handoff/main.go" > "$VERIFY_CMD_DIR/main.go"
+VERIFY_BIN="$INPUT_DIR/verify-handoff/verify-handoff"
+say "building_verifier src=$VERIFY_CMD_DIR"
+(
+  cd "$RC_DEMOS_DIR/validated-profile-handoff"
+  CGO_ENABLED=0 "$GO_ROOT/bin/go" build -mod=readonly -p 2 -trimpath -ldflags='-s -w' -o "$VERIFY_BIN" ./cmd/exp014-verify
+)
+chmod 0700 "$VERIFY_BIN"
+say "materialized dest=$VERIFY_BIN mode=$(stat -c '%a' "$VERIFY_BIN") sha256=$(sha256sum "$VERIFY_BIN" | awk '{print $1}')"
+
+say "verifying_handoff bundle=$HANDOFF_DIR trusted_key=$INPUT_DIR/trusted.pub"
+set +e
+VERIFY_OUT="$(VERIFIED_PROFILE_OUT="$SRC_TMP/verified-profile.yaml" "$VERIFY_BIN" "$HANDOFF_DIR" "$INPUT_DIR/trusted.pub" 2>&1)"
+VERIFY_RC=$?
+set -e
+printf '%s\n' "$VERIFY_OUT" | while IFS= read -r line; do say "verifier: $line"; done
+if [ "$VERIFY_RC" -ne 0 ]; then
+  say "STOP: untrusted_handoff verification_failed rc=$VERIFY_RC"
+  exit 1
+fi
+if [ ! -f "$SRC_TMP/verified-profile.yaml" ]; then
+  say "STOP: verifier reported success but verified-profile.yaml missing"
+  exit 1
+fi
+mv -f "$SRC_TMP/verified-profile.yaml" "$VERIFIED_PROFILE"
+say "handoff_verified=true verified_profile=$VERIFIED_PROFILE sha256=$(sha256sum "$VERIFIED_PROFILE" | awk '{print $1}') bytes=$(wc -c < "$VERIFIED_PROFILE")"
+: > "$LOG_DIR/verify.ok"
+say "complete_verify_only next=modules/rc-pade-bindings"
+: > "$LOG_DIR/handoff.ok"
+coder exp sync complete "$SELF"

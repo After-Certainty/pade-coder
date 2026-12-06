@@ -1,0 +1,6 @@
+GO_ROOT="$HOME/.local/share/coder-development/releases/go-${go_version}"
+GO_ARCHIVE="go${go_version}.linux-amd64.tar.gz"
+
+install_workspace_go() {
+  install_release "$GO_ROOT" bin/go "https://go.dev/dl/$GO_ARCHIVE" '${go_sha256}' 1 100
+}

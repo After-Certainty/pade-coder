@@ -56,6 +56,26 @@ jobs:
       - name: Check Experiment 001 smoke shell syntax
         run: bash -n experiments/001-gce-broker/run.sh
 
+      - name: Initialize GCP development template
+        working-directory: templates/gcp-development
+        run: terraform init -upgrade -backend=false
+
+      - name: Validate GCP development template
+        working-directory: templates/gcp-development
+        run: terraform validate
+
+      - name: Test RC allowlist helper
+        working-directory: templates/gcp-development/modules/rc-allowlist
+        run: |
+          terraform init -backend=false
+          terraform test -verbose
+
+      - name: Static checks for GCP development template
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck ripgrep
+          ./templates/gcp-development/tests/run.sh
+
   installer:
     runs-on: ubuntu-latest
     steps:

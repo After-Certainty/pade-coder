@@ -1,0 +1,33 @@
+Example operator RC inputs for the optional trusted downstream path.
+
+This bundle is an illustrative shape derived from rc-pade Experiment 015.
+General-purpose development leaves enable_trusted_rc_bindings=false and does
+not run these scripts. Replace trust, policy, allowlist, and handoff material
+for your own domain before enabling trusted RC bindings.
+
+Ownership when enabled:
+  RC producer/CI: rc-inputs/handoff/{profile.yaml,evidence.json,evidence.sig,extensions/*}
+  platform operator: trusted.pub, policy.yaml, allow-capabilities.txt
+  pade-coder: module.pade.broker_binding / bindings_path / scripts; modules/rc-pade-bindings
+
+Trust root: handoff.Verify (signed evidence). No validation-report.yaml in the active path.
+Verifier:
+  source: rc-inputs/verify-handoff/main.go
+  rc-demos commit: 853eab3c2c04f9d1059b2dbd64ea91996828a3a9
+  go-rc-profiler commit: 5d2e860e48842b89ec83414123a7e59228f61d36
+rc-pade bind:
+  commit: 43226ef96ae09419b6253a6eb364fd44a0ac1305
+  install path: ~/.local/bin/rc-pade
+  sync: after-certainty-rc-pade-install
+pade-coder bindings module:
+  ref: c40ba8c49c987f7b2ea9c1e42eb40fd6c36630a5
+  sync: after-certainty-rc-pade-bindings
+  prerequisites: after-certainty-rc-trusted-bindings, after-certainty-rc-pade-install
+Historical baseline:
+  https://github.com/After-Certainty/rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood/template-exp015_rc_pade_bind_v2
+go version: go1.26.10
+go archive: go1.26.10.linux-amd64.tar.gz
+go sha256: ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5
+allow-capabilities: github.repo.read,github.repo.write
+broker_binding: module.pade.broker_binding only (not embedded)
+bindings_path: module.pade.bindings_path

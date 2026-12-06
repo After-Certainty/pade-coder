@@ -1,2 +1,4 @@
 experiments/
 test/test.ts
+templates/gcp-development/rc-inputs/
+templates/gcp-development/scripts/mise.lock
