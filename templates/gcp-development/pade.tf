@@ -3,26 +3,25 @@ locals {
   pade_capabilities = local.rc_enabled ? toset([]) : var.pade_broker_capabilities
 
   # Shared checksummed Go toolchain for development tooling and optional RC verifier builds.
-  rc_go_version = "1.26.10"
-  rc_go_sha256  = "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5"
+  # Go 1.27.4 matches rc-demos validated-profile-handoff @ 8d1231b (go 1.27.0).
+  rc_go_version = "1.27.4"
+  rc_go_sha256  = "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 
   # filebase64 for all embeds: evidence.sig and trusted.pub are raw binary.
   # Loaded as an example operator bundle; scripts run only when RC is enabled.
+  # Exact Exp016 producer-bundle + operator-inputs bytes (published vocabulary).
   rc_input_handoff_profile_b64   = filebase64("${path.module}/rc-inputs/handoff/profile.yaml")
   rc_input_handoff_evidence_b64  = filebase64("${path.module}/rc-inputs/handoff/evidence.json")
   rc_input_handoff_signature_b64 = filebase64("${path.module}/rc-inputs/handoff/evidence.sig")
-  rc_input_ext_common_b64        = filebase64("${path.module}/rc-inputs/handoff/extensions/6f74ec92447e1997fadac6862f6dfc886bc42ea8ec73d1c4e2979d48d49bd157.yaml")
-  rc_input_ext_env_b64           = filebase64("${path.module}/rc-inputs/handoff/extensions/36d3fb00f63f88f003e499153258522d6f8ea63677fb409a2cf3ffd5beb787dc.yaml")
-  rc_input_ext_ga_b64            = filebase64("${path.module}/rc-inputs/handoff/extensions/db303fb46325eea8db4196ed83ad8ea6d91f5d49af3e226fea7cfaf1f8b5248d.yaml")
-  rc_input_ext_sc_b64            = filebase64("${path.module}/rc-inputs/handoff/extensions/e6ab6b30b00cee3d345174a4aede0504f72013e5639b1aa23fc5e683995f704f.yaml")
+  rc_input_ext_sc_b64            = filebase64("${path.module}/rc-inputs/handoff/extensions/4171f8120792887d3088e30a7bcfb6bad58f887056cedd56416937e0c3842d1d.yaml")
   rc_input_trusted_pub_b64       = filebase64("${path.module}/rc-inputs/trusted.pub")
   rc_input_policy_b64            = filebase64("${path.module}/rc-inputs/policy.yaml")
   rc_input_allow_b64             = filebase64("${path.module}/rc-inputs/allow-capabilities.txt")
   rc_input_source_b64            = filebase64("${path.module}/rc-inputs/SOURCE.txt")
   rc_input_verify_main_b64       = filebase64("${path.module}/rc-inputs/verify-handoff/main.go")
 
-  rc_demos_commit          = "853eab3c2c04f9d1059b2dbd64ea91996828a3a9"
-  rc_go_rc_profiler_commit = "5d2e860e48842b89ec83414123a7e59228f61d36"
+  # Commit-pinned experimental orchestration: no released handoff-verifier binary.
+  rc_demos_commit = "8d1231b73a471e2d2b5fa272719aac235bef95f6"
   # Always-on checksum-pinned release installed by coder_script.rc_pade_install.
   rc_pade_version = "v0.1.0"
   rc_pade_sha256  = "ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b"
@@ -42,8 +41,11 @@ module "pade" {
   source  = "registry.coder.com/after-certainty/pade/coder"
   version = "1.0.0"
 
-  agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  agent_id = coder_agent.main.id
+  # v0.4.2: security-only Go 1.26.11 bump preferred over Exp016's live-proven v0.4.1.
+  # Registry module default remains v0.4.1 until a later Registry republish.
+  # Live GCE/broker re-proof with v0.4.2 is an Experiment 003 acceptance gate.
+  pade_version        = "v0.4.2"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = local.pade_capabilities
@@ -51,7 +53,7 @@ module "pade" {
 
 # Optional trusted downstream path: verify signed handoff, then bind through
 # modules/rc-pade-bindings. Disabled by default so general-purpose development
-# does not require the Experiment 015 handoff. rc-pade itself is always installed.
+# does not require the Experiment 016 handoff. rc-pade itself is always installed.
 resource "coder_script" "rc_handoff_verify" {
   count              = local.rc_enabled ? data.coder_workspace.me.start_count : 0
   agent_id           = coder_agent.main.id
@@ -67,11 +69,7 @@ resource "coder_script" "rc_handoff_verify" {
       bindings_path                  = module.pade[count.index].bindings_path
       pade_scripts                   = join(" ", module.pade[count.index].scripts)
       rc_demos_commit                = local.rc_demos_commit
-      rc_go_rc_profiler_commit       = local.rc_go_rc_profiler_commit
       rc_input_allow_b64             = local.rc_input_allow_b64
-      rc_input_ext_common_b64        = local.rc_input_ext_common_b64
-      rc_input_ext_env_b64           = local.rc_input_ext_env_b64
-      rc_input_ext_ga_b64            = local.rc_input_ext_ga_b64
       rc_input_ext_sc_b64            = local.rc_input_ext_sc_b64
       rc_input_handoff_evidence_b64  = local.rc_input_handoff_evidence_b64
       rc_input_handoff_profile_b64   = local.rc_input_handoff_profile_b64

@@ -1,21 +1,10 @@
-# Experiment 008 projection policy for the composed rc-demos Profile.
-#
-# Classification uses kind + interfaceType only (not condition instance names).
-# HTTP and Google Analytics are explicit outsidePADE for this experiment only.
-# source_control/git uses require + project + cover (Reading 1 access mappings).
+# Experiment 016 Checkpoint 4 — operator ProjectionPolicy for published vocabulary.
+# Match kind is rc.source_control (exact string), not historical source_control.
 apiVersion: rc-pade.local/v1alpha1
 kind: ProjectionPolicy
 rules:
   - match:
-      kind: api
-      interfaceType: http
-    outsidePADE: true
-  - match:
-      kind: google.analytics
-      interfaceType: web
-    outsidePADE: true
-  - match:
-      kind: source_control
+      kind: rc.source_control
       interfaceType: git
     require:
       - path: interface.provider
