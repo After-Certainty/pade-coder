@@ -64,6 +64,12 @@ jobs:
         working-directory: templates/gcp-development
         run: terraform validate
 
+      - name: Test RC allowlist helper
+        working-directory: templates/gcp-development/modules/rc-allowlist
+        run: |
+          terraform init -backend=false
+          terraform test -verbose
+
       - name: Static checks for GCP development template
         run: |
           sudo apt-get update

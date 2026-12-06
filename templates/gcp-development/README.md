@@ -166,10 +166,11 @@ source = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pad
 When RC is enabled, replace [`rc-inputs/`](rc-inputs/) trust, policy,
 [`allow-capabilities.txt`](rc-inputs/allow-capabilities.txt), and handoff
 material for your domain. That allowlist file is the single source parsed into
-`module.rc_pade_bindings.allow_capabilities` (comma-separated names). Empty or
-malformed allowlists fail Terraform checks when RC is enabled. The bundled
-files are an example shape only; they are not required for ordinary
-development.
+`module.rc_pade_bindings.allow_capabilities` (comma-separated names). Empty
+lists, empty CSV segments, or invalid characters fail Terraform **plan/apply**
+via hard variable validation when RC is enabled (not an advisory `check`
+block). The bundled files are an example shape only; they are not required for
+ordinary development.
 
 Preserved RC behavior: GCE workload identity, signed-handoff verification,
 operator-owned projection policy and capability allowlist, pinned verifier

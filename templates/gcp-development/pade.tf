@@ -6,13 +6,6 @@ locals {
   rc_go_version = "1.26.10"
   rc_go_sha256  = "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5"
 
-  # Single operator-owned allowlist for trusted RC bindings. Parsed from
-  # rc-inputs/allow-capabilities.txt (comma-separated capability names).
-  rc_allow_capabilities_raw = trimspace(file("${path.module}/rc-inputs/allow-capabilities.txt"))
-  rc_allow_capabilities = toset(compact([
-    for capability in split(",", local.rc_allow_capabilities_raw) : trimspace(capability)
-  ]))
-
   # filebase64 for all embeds: evidence.sig and trusted.pub are raw binary.
   # Loaded as an example operator bundle; scripts run only when RC is enabled.
   rc_input_handoff_profile_b64   = filebase64("${path.module}/rc-inputs/handoff/profile.yaml")
@@ -33,14 +26,13 @@ locals {
   rc_pade_bind_commit      = "43226ef96ae09419b6253a6eb364fd44a0ac1305"
 }
 
-check "rc_allow_capabilities_when_enabled" {
-  assert {
-    condition = !local.rc_enabled || (
-      length(local.rc_allow_capabilities) > 0 &&
-      alltrue([for capability in local.rc_allow_capabilities : can(regex("^[A-Za-z0-9._-]+$", capability))])
-    )
-    error_message = "When enable_trusted_rc_bindings is true, rc-inputs/allow-capabilities.txt must list one or more non-empty capability names (letters, digits, '.', '_', '-')."
-  }
+# Single operator-owned allowlist source: rc-inputs/allow-capabilities.txt.
+# Variable validation fails plan/apply when RC is enabled and the CSV is empty,
+# contains empty segments, or includes invalid capability characters.
+module "rc_allowlist" {
+  source  = "./modules/rc-allowlist"
+  enabled = local.rc_enabled
+  csv     = file("${path.module}/rc-inputs/allow-capabilities.txt")
 }
 
 module "pade" {
@@ -115,7 +107,7 @@ module "rc_pade_bindings" {
 
   verified_profile_path = "~/.config/pade/rc-downstream/verified-profile.yaml"
   policy_path           = "~/.config/pade/rc-downstream/policy.yaml"
-  allow_capabilities    = local.rc_allow_capabilities
+  allow_capabilities    = module.rc_allowlist.allow_capabilities
 
   broker_binding = module.pade[count.index].broker_binding
   bindings_path  = module.pade[count.index].bindings_path

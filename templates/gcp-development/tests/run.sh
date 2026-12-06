@@ -144,46 +144,43 @@ else
   fail "RC resources are not optional/count-gated"
 fi
 
-if rg -n 'allow_capabilities\s*=\s*local\.rc_allow_capabilities' pade.tf > /dev/null \
-  && rg -n 'rc_allow_capabilities\s*=' pade.tf > /dev/null \
-  && rg -n 'allow-capabilities\.txt' pade.tf > /dev/null; then
-  pass "bindings allowlist derived from allow-capabilities.txt"
+if rg -n 'module\s+"rc_allowlist"' pade.tf > /dev/null \
+  && rg -n 'allow_capabilities\s*=\s*module\.rc_allowlist\.allow_capabilities' pade.tf > /dev/null \
+  && rg -n 'rc-inputs/allow-capabilities\.txt' pade.tf > /dev/null; then
+  pass "bindings allowlist derived from allow-capabilities.txt via rc-allowlist module"
 else
-  fail "bindings allowlist is not derived from operator allow-capabilities.txt"
+  fail "bindings allowlist is not derived from operator allow-capabilities.txt via rc-allowlist"
 fi
 
-expected_allow="$(tr -d '[:space:]' < rc-inputs/allow-capabilities.txt)"
-parsed_allow="$(
-  python3 - << 'PY'
-from pathlib import Path
-raw = Path("rc-inputs/allow-capabilities.txt").read_text().strip()
-caps = [c.strip() for c in raw.split(",") if c.strip()]
-print(",".join(caps))
-PY
-)"
-if [[ "$parsed_allow" == "$expected_allow" && -n "$parsed_allow" ]]; then
-  pass "allow-capabilities.txt parses to non-empty capability list ($parsed_allow)"
+if [[ -f modules/rc-allowlist/main.tf && -f modules/rc-allowlist/main.tftest.hcl ]]; then
+  pass "rc-allowlist module and Terraform tests present"
 else
-  fail "allow-capabilities.txt parse mismatch (got '$parsed_allow')"
+  fail "rc-allowlist module or main.tftest.hcl missing"
 fi
 
-# Changing the allowlist input must change the derived Terraform value.
-tmp_allow="$(mktemp)"
-printf 'example.cap.only\n' > "$tmp_allow"
-changed="$(
-  ALLOW_FILE="$tmp_allow" python3 - << 'PY'
-import os
-from pathlib import Path
-raw = Path(os.environ["ALLOW_FILE"]).read_text().strip()
-caps = [c.strip() for c in raw.split(",") if c.strip()]
-print(",".join(sorted(caps)))
-PY
-)"
-rm -f "$tmp_allow"
-if [[ "$changed" == "example.cap.only" && "$changed" != "$parsed_allow" ]]; then
-  pass "allowlist input changes derived binding authorization set"
+if rg -n 'expect_failures\s*=\s*\[var\.csv\]' modules/rc-allowlist/main.tftest.hcl > /dev/null \
+  && rg -n 'rc_on_empty_segment_fails|rc_on_invalid_characters_fails|rc_on_valid_changed_allowlist' modules/rc-allowlist/main.tftest.hcl > /dev/null; then
+  pass "rc-allowlist Terraform tests cover empty, empty-segment, invalid, and changed allowlists"
 else
-  fail "allowlist change did not alter derived capability set"
+  fail "rc-allowlist Terraform tests missing required cases"
+fi
+
+if rg -n 'variable\s+"csv"' -A25 modules/rc-allowlist/main.tf | rg -n 'validation' > /dev/null \
+  && ! rg -n '^check\s+"rc_allow' pade.tf > /dev/null; then
+  pass "allowlist uses hard variable validation instead of advisory check"
+else
+  fail "allowlist still relies on advisory check or lacks variable validation"
+fi
+
+printf '== rc-allowlist terraform test ==\n'
+if (
+  cd modules/rc-allowlist
+  terraform init -backend=false > /dev/null
+  terraform test -verbose
+); then
+  pass "rc-allowlist terraform test"
+else
+  fail "rc-allowlist terraform test failed"
 fi
 
 if rg -n 'coder stat (cpu|mem|disk)' agent.tf > /dev/null; then
