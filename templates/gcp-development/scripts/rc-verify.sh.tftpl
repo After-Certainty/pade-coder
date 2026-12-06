@@ -40,6 +40,8 @@ rm -rf "$SRC_TMP"
 rm -f "$VERIFIED_PROFILE" "$INPUT_DIR/development-session.yaml" \
   "$LOG_DIR/handoff.ok" "$LOG_DIR/verify.ok"
 fail_closed_bindings
+# Clear prior handoff extensions so stale Exp015 multi-ext bytes cannot linger.
+rm -rf "$HANDOFF_DIR"
 mkdir -p "$SRC_TMP" "$EXT_DIR"
 
 coder exp sync want "$SELF" ${pade_scripts}
@@ -57,16 +59,14 @@ write_b64() {
 }
 
 # RC producer/CI ownership: signed handoff bundle (Verify() root).
+# Exact Exp016 published-vocabulary producer-bundle (single source-control/0.2.0).
 write_b64 "$HANDOFF_DIR/profile.yaml" 0600 '${rc_input_handoff_profile_b64}'
 write_b64 "$HANDOFF_DIR/evidence.json" 0600 '${rc_input_handoff_evidence_b64}'
 write_b64 "$HANDOFF_DIR/evidence.sig" 0600 '${rc_input_handoff_signature_b64}'
-write_b64 "$EXT_DIR/6f74ec92447e1997fadac6862f6dfc886bc42ea8ec73d1c4e2979d48d49bd157.yaml" 0600 '${rc_input_ext_common_b64}'
-write_b64 "$EXT_DIR/36d3fb00f63f88f003e499153258522d6f8ea63677fb409a2cf3ffd5beb787dc.yaml" 0600 '${rc_input_ext_env_b64}'
-write_b64 "$EXT_DIR/db303fb46325eea8db4196ed83ad8ea6d91f5d49af3e226fea7cfaf1f8b5248d.yaml" 0600 '${rc_input_ext_ga_b64}'
-write_b64 "$EXT_DIR/e6ab6b30b00cee3d345174a4aede0504f72013e5639b1aa23fc5e683995f704f.yaml" 0600 '${rc_input_ext_sc_b64}'
+write_b64 "$EXT_DIR/4171f8120792887d3088e30a7bcfb6bad58f887056cedd56416937e0c3842d1d.yaml" 0600 '${rc_input_ext_sc_b64}'
 
 # Platform operator ownership: verification trust + projection inputs.
-# No validation-report.yaml: Experiment 015 binds through rc-pade bind only.
+# No validation-report.yaml: bind through rc-pade bind --verified-profile only.
 write_b64 "$INPUT_DIR/trusted.pub" 0644 '${rc_input_trusted_pub_b64}'
 write_b64 "$INPUT_DIR/policy.yaml" 0600 '${rc_input_policy_b64}'
 write_b64 "$INPUT_DIR/allow-capabilities.txt" 0600 '${rc_input_allow_b64}'
@@ -74,7 +74,7 @@ write_b64 "$INPUT_DIR/SOURCE.txt" 0600 '${rc_input_source_b64}'
 mkdir -p "$INPUT_DIR/verify-handoff"
 write_b64 "$INPUT_DIR/verify-handoff/main.go" 0644 '${rc_input_verify_main_b64}'
 
-if [ -e "$INPUT_DIR/signer.key" ]; then
+if [ -e "$INPUT_DIR/signer.key" ] || [ -e "$HANDOFF_DIR/signer.key" ]; then
   say "STOP: private signing key must not be present in workspace inputs"
   exit 1
 fi
@@ -85,7 +85,6 @@ fi
 say "packaging_complete"
 
 RC_DEMOS_COMMIT='${rc_demos_commit}'
-GO_PROFILER_COMMIT='${rc_go_rc_profiler_commit}'
 install_workspace_go
 export GOROOT="$GO_ROOT" GOTOOLCHAIN=local GOWORK=off GOENV=off
 export GOCACHE="$SRC_TMP/go-build" GOMODCACHE="$SRC_TMP/go-mod"
@@ -100,18 +99,7 @@ if [ -z "$RC_DEMOS_DIR" ] || [ ! -d "$RC_DEMOS_DIR/validated-profile-handoff/han
   say "STOP: pinned rc-demos archive missing validated-profile-handoff"
   exit 1
 fi
-
-say "fetching_go_rc_profiler url=https://github.com/runtimeconditions/go-rc-profiler/archive/$GO_PROFILER_COMMIT.tar.gz"
-download_file "https://github.com/runtimeconditions/go-rc-profiler/archive/$GO_PROFILER_COMMIT.tar.gz" "$SRC_TMP/go-rc-profiler.tar.gz" 64
-tar -C "$SRC_TMP" -xzf "$SRC_TMP/go-rc-profiler.tar.gz"
-rm -f "$SRC_TMP/go-rc-profiler.tar.gz"
-GO_PROFILER_DIR="$(find "$SRC_TMP" -mindepth 1 -maxdepth 1 -type d -name 'go-rc-profiler-*' | head -n1 || true)"
-if [ -z "$GO_PROFILER_DIR" ]; then
-  say "STOP: pinned go-rc-profiler archive missing"
-  exit 1
-fi
-# validated-profile-handoff go.mod replace: ../../go-rc-profiler
-ln -sfn "$GO_PROFILER_DIR" "$SRC_TMP/go-rc-profiler"
+# rc-demos @ 8d1231b uses module rc-extension-resolver (no go-rc-profiler replace).
 
 VERIFY_CMD_DIR="$RC_DEMOS_DIR/validated-profile-handoff/cmd/exp014-verify"
 mkdir -p "$VERIFY_CMD_DIR"
@@ -121,6 +109,8 @@ VERIFY_BIN="$INPUT_DIR/verify-handoff/verify-handoff"
 say "building_verifier src=$VERIFY_CMD_DIR"
 (
   cd "$RC_DEMOS_DIR/validated-profile-handoff"
+  # Allow module download into GOMODCACHE; do not mutate go.mod/go.sum unexpectedly.
+  CGO_ENABLED=0 "$GO_ROOT/bin/go" mod download
   CGO_ENABLED=0 "$GO_ROOT/bin/go" build -mod=readonly -p 2 -trimpath -ldflags='-s -w' -o "$VERIFY_BIN" ./cmd/exp014-verify
 )
 chmod 0700 "$VERIFY_BIN"

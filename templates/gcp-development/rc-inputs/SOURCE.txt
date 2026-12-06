@@ -1,9 +1,14 @@
 Example operator RC inputs for the optional trusted downstream path.
 
-This bundle is an illustrative shape derived from rc-pade Experiment 015.
-General-purpose development leaves enable_trusted_rc_bindings=false and does
-not run these scripts. Replace trust, policy, allowlist, and handoff material
-for your own domain before enabling trusted RC bindings.
+This bundle is the exact published-vocabulary producer evidence from
+rc-pade Experiment 016 (Checkpoint 2 producer-bundle + Checkpoint 4
+operator-inputs). General-purpose development leaves
+enable_trusted_rc_bindings=false and does not run these scripts. Replace
+trust, policy, allowlist, and handoff material for your own domain before
+enabling trusted RC bindings.
+
+Canonical provenance (do not duplicate checkpoint YAML here):
+  https://github.com/After-Certainty/rc-pade/tree/main/experiments/016-published-toolchain-handoff
 
 Ownership when enabled:
   RC producer/CI: rc-inputs/handoff/{profile.yaml,evidence.json,evidence.sig,extensions/*}
@@ -12,31 +17,52 @@ Ownership when enabled:
 
 Trust root: handoff.Verify (signed evidence). No validation-report.yaml in the active path.
 rc profile validate (rc-cli) is available for general development and is not the trust root.
-Verifier:
-  source: rc-inputs/verify-handoff/main.go
-  rc-demos commit: 853eab3c2c04f9d1059b2dbd64ea91996828a3a9
-  go-rc-profiler commit: 5d2e860e48842b89ec83414123a7e59228f61d36
-rc-cli (always-on development tooling):
-  version: v0.6.3
-  artifact: rc-cli_0.6.3_linux_amd64.tar.gz
-  sha256: 87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1
-  install path: ~/.local/bin/rc
-rc-pade (always-on checksum-pinned sync installer; bindings wait when RC enabled):
-  version: v0.1.0
-  artifact: rc-pade-v0.1.0-linux-amd64.tar.gz
-  sha256: ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
-  install path: ~/.local/bin/rc-pade
-  sync: after-certainty-rc-pade-install
-  note: not installed from development.sh (avoids race with trusted-RC bind)
-pade-coder bindings module:
-  ref: c40ba8c49c987f7b2ea9c1e42eb40fd6c36630a5
-  sync: after-certainty-rc-pade-bindings
-  prerequisites: after-certainty-rc-trusted-bindings, after-certainty-rc-pade-install
-Historical baseline:
+
+Released / published pins:
+  PADE Registry module: registry.coder.com/after-certainty/pade/coder 1.0.0
+  PADE Consumer: v0.4.2 (template override; Registry module default remains v0.4.1)
+    rationale: Go 1.26.11 / net/http MaxBytesReader security bump vs Exp016 live v0.4.1
+    live authorize/deny with v0.4.2 remains an Experiment 003 acceptance gate
+  rc-cli (always-on development tooling):
+    version: v0.6.3
+    artifact: rc-cli_0.6.3_linux_amd64.tar.gz
+    sha256: 87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1
+    install path: ~/.local/bin/rc
+  rc-pade (always-on checksum-pinned sync installer; bindings wait when RC enabled):
+    version: v0.1.0
+    artifact: rc-pade-v0.1.0-linux-amd64.tar.gz
+    sha256: ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
+    install path: ~/.local/bin/rc-pade
+    sync: after-certainty-rc-pade-install
+    note: not installed from development.sh (avoids race with trusted-RC bind)
+  published extension: source-control/0.2.0
+    sha256: 4171f8120792887d3088e30a7bcfb6bad58f887056cedd56416937e0c3842d1d
+
+Commit-pinned / experimental orchestration (not released contracts):
+  signed handoff format: rc-demos-handoff-experiment-1
+  Verifier:
+    source: rc-inputs/verify-handoff/main.go
+    rc-demos: tag v0.1.0 / commit 8d1231b73a471e2d2b5fa272719aac235bef95f6
+    note: no go-rc-profiler replace (rc-demos handoff uses rc-extension-resolver)
+  pade-coder bindings module:
+    ref: c40ba8c49c987f7b2ea9c1e42eb40fd6c36630a5
+    sync: after-certainty-rc-pade-bindings
+    prerequisites: after-certainty-rc-trusted-bindings, after-certainty-rc-pade-install
+  durable delivery: template-embedded rc-inputs (not a released distribution channel)
+
+Exact-byte digests (Exp016):
+  profile.yaml: d7500e073999c659779e5234edb48b16de4ceddf2ca8903fce88d95e0b6fb214
+  trusted.pub: 854f876794dff01a3fa950b2f566e5cab10b75742e5b43013262852b431c5a77
+  policy.yaml: f726373b243074d45928a1f009ff3a37127d4a3f6ea4d5a3011c7c218cf622dc
+  allow-capabilities.txt: 152d75d84cfffb6aa04e21658ae207a7dd4c092a0f2e4d2a762e784ba71b009c
+  projection match.kind: rc.source_control (not historical source_control)
+
+Historical Exp015 baseline (superseded for this template's example handoff):
   https://github.com/After-Certainty/rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood/template-exp015_rc_pade_bind_v2
-go version: go1.26.10
-go archive: go1.26.10.linux-amd64.tar.gz
-go sha256: ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5
+
+go version: go1.27.4
+go archive: go1.27.4.linux-amd64.tar.gz
+go sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
 allow-capabilities: github.repo.read,github.repo.write
 broker_binding: module.pade.broker_binding only (not embedded)
 bindings_path: module.pade.bindings_path

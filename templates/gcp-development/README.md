@@ -12,8 +12,13 @@ Debian 12 VM, GCE instance identity, persistent boot disk, and a
 template-configured workspace service account. General development tooling
 installs independently of RC verification success.
 
-Infrastructure and RC integration follow the Experiment 015 baseline archived in
-[rc-pade](https://github.com/After-Certainty/rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood/template-exp015_rc_pade_bind_v2).
+Infrastructure follows the maintained GCP development path established after
+Experiment 015. The optional trusted-RC example handoff uses the published-
+vocabulary producer evidence from
+[rc-pade Experiment 016](https://github.com/After-Certainty/rc-pade/tree/main/experiments/016-published-toolchain-handoff)
+(see also [pade-coder Experiment 003](../../experiments/003-published-toolchain-integration/README.md)).
+The historical Experiment 015 archive remains upstream for reference:
+[template-exp015_rc_pade_bind_v2](https://github.com/After-Certainty/rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood/template-exp015_rc_pade_bind_v2).
 Do not publish or activate this template from a PR checkout without an explicit
 operator decision.
 
@@ -90,11 +95,12 @@ Installed at start (non-blocking for login):
 | curl, unzip, xz-utils, pkg-config               | apt                                           | Debian packages                              |
 | Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15` (self-update disabled)         |
 | Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                 | see [`scripts/mise.toml`](scripts/mise.toml) |
-| Go                                              | Shared SHA-pinned tarball                     | `1.26.10`                                    |
+| Go                                              | Shared SHA-pinned tarball                     | `1.27.4`                                     |
 | Codex CLI                                       | SHA-pinned release                            | `0.174.0`                                    |
 | Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
 | rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
 | rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
+| PADE Consumer                                   | Registry module override                      | `v0.4.2`                                     |
 | Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
 | code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
 | VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
@@ -107,7 +113,8 @@ alternatives (`droopy4096/mise-install`, `coder-labs/codex`,
 Mise config under `/etc/mise` is respected; RC Go is not managed by Mise.
 `rc` and `rc-pade` are always installed for general development; they are not
 gated behind trusted RC bindings. `rc profile validate` is not signed-handoff
-verification and is not treated as equivalent to the Exp015 verifier.
+verification and is not treated as equivalent to the Exp016 handoff verifier
+(commit-pinned `rc-demos` `8d1231b…`).
 
 Personal tokens and provider credentials are not embedded. Authenticate
 interactively for `gh`, Codex, and Cursor Agent as needed.
@@ -147,12 +154,16 @@ module "pade" {
   version = "1.0.0"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  pade_version        = "v0.4.2"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = var.pade_broker_capabilities # forced [] when RC enabled
 }
 ```
+
+`pade_version = "v0.4.2"` is an intentional security override relative to the
+Registry module's published default (`v0.4.1`) and Exp016's live-proven Consumer
+pin. Live GCE/broker re-proof with `v0.4.2` is tracked under Experiment 003.
 
 `modules/rc-pade-bindings` remains git-pinned (not published to the Registry):
 
@@ -174,14 +185,15 @@ material for your domain. That allowlist file is the single source parsed into
 `module.rc_pade_bindings.allow_capabilities` (comma-separated names). Empty
 lists, empty CSV segments, or invalid characters fail Terraform **plan/apply**
 via hard variable validation when RC is enabled (not an advisory `check`
-block). The bundled files are an example shape only; they are not required for
-ordinary development.
+block). The bundled files are the Exp016 published-vocabulary example; they are
+not required for ordinary development.
 
 Preserved RC behavior: GCE workload identity, signed-handoff verification,
-operator-owned projection policy and capability allowlist, pinned verifier
-toolchain (still source-built from `rc-demos` / `go-rc-profiler`), fail-closed
-bindings, Exp015 sync ordering (`after-certainty-rc-pade-install` is the sole
-always-on checksum-pinned rc-pade installer that bindings wait on).
+operator-owned projection policy (`rc.source_control`) and capability allowlist,
+commit-pinned verifier toolchain (built from rc-demos `8d1231b…`; no
+go-rc-profiler), fail-closed bindings, sync ordering
+(`after-certainty-rc-pade-install` is the sole always-on checksum-pinned rc-pade
+installer that bindings wait on).
 
 ## Lifecycle
 

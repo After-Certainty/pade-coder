@@ -17,19 +17,27 @@ the validator-independent `rc-pade bind` boundary.
 The maintained reference Coder template is
 [`templates/gcp-development`](templates/gcp-development): a terminal-first
 Debian 12 GCE workspace that consumes the published Registry PADE module and
-keeps trusted RC bindings optional for everyday development.
+keeps trusted RC bindings optional for everyday development. The template's
+example trusted-RC path reuses
+[`rc-pade` Experiment 016](https://github.com/After-Certainty/rc-pade/tree/main/experiments/016-published-toolchain-handoff)
+published-vocabulary producer evidence; see
+[Experiment 003](experiments/003-published-toolchain-integration/README.md)
+(initial checkpoint; live lifecycle deferred).
 
 The original module dogfood remains the historical Experiment 001 result:
 GCE identity, Linux amd64, PADE v0.3.0, and broker-authorized
 `github.repo.read`. Later cross-repository
-[`rc-pade` Experiments 013–015](https://github.com/After-Certainty/rc-pade/tree/main/experiments)
-exercised the same pade-coder dynamic bindings contract with PADE v0.4.1,
-module-managed bindings, GCE identity, signed RC handoff verification,
-authorized `github.repo.read`, and broker-denied `github.repo.write`.
+[`rc-pade` Experiments 013–016](https://github.com/After-Certainty/rc-pade/tree/main/experiments)
+exercised the same pade-coder dynamic bindings contract with released PADE
+Consumers, module-managed bindings, GCE identity, signed RC handoff
+verification, authorized `github.repo.read`, and broker-denied
+`github.repo.write`.
 
 The PADE module is published in the public Coder Registry as
 `registry.coder.com/after-certainty/pade/coder` version `1.0.0`
 ([coder/registry#1166](https://github.com/coder/registry/pull/1166)).
+The maintained GCP development template currently overrides `pade_version` to
+`v0.4.2` (security bump); the Registry module default remains `v0.4.1`.
 
 ## Architecture
 
@@ -77,8 +85,8 @@ capabilities.
 [`templates/gcp-development`](templates/gcp-development) is the maintained
 GCP development environment. It demonstrates Registry-based PADE installation,
 optional static or trusted-RC bindings, pinned development tooling, and the
-operational findings from the Experiment 015 dogfood path without making that
-handoff bundle mandatory.
+published-toolchain handoff shape from Experiment 016 without making that
+handoff bundle mandatory for everyday development.
 
 See the [template README](templates/gcp-development/README.md) for
 prerequisites, parameters, lifecycle, and verification.
@@ -95,7 +103,7 @@ module "pade" {
   version = "1.0.0"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  pade_version        = "v0.4.2"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = ["github.repo.read"]
@@ -109,7 +117,7 @@ module "pade" {
   source = "git::https://github.com/After-Certainty/pade-coder.git//modules/pade"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  pade_version        = "v0.4.2"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = ["github.repo.read"]
@@ -175,15 +183,20 @@ The live run with the module succeeded; see the
 
 ### Experiment 002 — verified RC → rc-pade bind
 
-[Experiment 002](experiments/002-rc-pade-bindings/README.md) is the live
-follow-up for the optional helper. It replaces the historical Experiment 011
-adapter/report dependency from the Coder startup path with the current
-`rc-pade bind --verified-profile` interface while preserving the signed
-handoff, dynamic empty bindings, and broker authorization boundaries.
+[Experiment 002](experiments/002-rc-pade-bindings/README.md) is the consumer-
+side mirror of `rc-pade` Experiment 015 for the optional helper. It replaces
+the historical Experiment 011 adapter/report dependency from the Coder startup
+path with the current `rc-pade bind --verified-profile` interface while
+preserving the signed handoff, dynamic empty bindings, and broker
+authorization boundaries.
 
-The helper itself has Terraform/container coverage in this repository. Its
-specific GCE live checkpoint remains to be recorded separately rather than
-inferred from CI.
+### Experiment 003 — published toolchain and Registry integration
+
+[Experiment 003](experiments/003-published-toolchain-integration/README.md)
+composes independently released RC / rc-pade / PADE tooling on the maintained
+GCP development template, consuming Registry PADE module `1.0.0` and Experiment
+016 producer evidence. The initial checkpoint documents pins and prepares
+template changes; live GCE/broker acceptance is deferred.
 
 ## Responsibility boundary
 

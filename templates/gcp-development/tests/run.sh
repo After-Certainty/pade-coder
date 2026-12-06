@@ -258,9 +258,16 @@ else
 fi
 
 if rg -n 'rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood' README.md docs/MIGRATION.md > /dev/null; then
-  pass "docs link to upstream Experiment 015 baseline"
+  pass "docs link to upstream Experiment 015 historical baseline"
 else
-  fail "missing Experiment 015 baseline link"
+  fail "missing Experiment 015 historical baseline link"
+fi
+
+if rg -n 'rc-pade/tree/main/experiments/016-published-toolchain-handoff' README.md docs/MIGRATION.md rc-inputs/SOURCE.txt > /dev/null \
+  && [[ -f ../../experiments/003-published-toolchain-integration/README.md ]]; then
+  pass "docs link to Experiment 016 / Experiment 003 published-toolchain path"
+else
+  fail "missing Experiment 016 / Experiment 003 published-toolchain links"
 fi
 
 if [[ -d history ]]; then
@@ -273,6 +280,69 @@ if [[ -e SNAPSHOT.md || -e FILE-DIGESTS.sha256 ]]; then
   fail "root Exp015 SNAPSHOT/FILE-DIGESTS should be absent"
 else
   pass "root Exp015 packaging artifacts absent"
+fi
+
+printf '== Exp016 handoff embeds ==\n'
+ext_dir=rc-inputs/handoff/extensions
+ext_count=0
+if [[ -d "$ext_dir" ]]; then
+  ext_count="$(find "$ext_dir" -maxdepth 1 -type f -name '*.yaml' | wc -l | tr -d ' ')"
+fi
+if [[ "$ext_count" == "1" ]] \
+  && [[ -f "$ext_dir/4171f8120792887d3088e30a7bcfb6bad58f887056cedd56416937e0c3842d1d.yaml" ]]; then
+  pass "single published source-control/0.2.0 extension embed present"
+else
+  fail "expected exactly one Exp016 extension embed (4171f812…)"
+fi
+
+if ! ls "$ext_dir"/6f74ec92*.yaml "$ext_dir"/36d3fb00*.yaml "$ext_dir"/db303fb4*.yaml "$ext_dir"/e6ab6b30*.yaml > /dev/null 2>&1; then
+  pass "obsolete Exp015 multi-extension embeds absent"
+else
+  fail "obsolete Exp015 multi-extension embeds still present"
+fi
+
+profile_sha="$(sha256sum rc-inputs/handoff/profile.yaml | awk '{print $1}')"
+pub_sha="$(sha256sum rc-inputs/trusted.pub | awk '{print $1}')"
+policy_sha="$(sha256sum rc-inputs/policy.yaml | awk '{print $1}')"
+if [[ "$profile_sha" == "d7500e073999c659779e5234edb48b16de4ceddf2ca8903fce88d95e0b6fb214" ]] \
+  && [[ "$pub_sha" == "854f876794dff01a3fa950b2f566e5cab10b75742e5b43013262852b431c5a77" ]] \
+  && [[ "$policy_sha" == "f726373b243074d45928a1f009ff3a37127d4a3f6ea4d5a3011c7c218cf622dc" ]] \
+  && rg -n 'kind:\s*rc\.source_control' rc-inputs/policy.yaml > /dev/null; then
+  pass "Exp016 profile/trust/policy digests and rc.source_control match"
+else
+  fail "Exp016 handoff digests or projection kind drifted"
+fi
+
+if [[ ! -e rc-inputs/signer.key ]] && ! find rc-inputs -name 'signer.key' | grep -q .; then
+  pass "no private signer.key under rc-inputs"
+else
+  fail "private signer.key must not be present under rc-inputs"
+fi
+
+if rg -n 'rc_demos_commit\s*=\s*"8d1231b73a471e2d2b5fa272719aac235bef95f6"' pade.tf > /dev/null \
+  && ! rg -n 'rc_go_rc_profiler_commit|fetching_go_rc_profiler|GO_PROFILER_COMMIT' pade.tf scripts/rc-verify.sh.tftpl > /dev/null; then
+  pass "verifier pins rc-demos 8d1231b without go-rc-profiler fetch"
+else
+  fail "rc-demos / go-rc-profiler pins incorrect"
+fi
+
+if rg -n 'rc_go_version\s*=\s*"1\.27\.4"' pade.tf > /dev/null \
+  && rg -n '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840' pade.tf > /dev/null; then
+  pass "shared Go toolchain pinned to 1.27.4"
+else
+  fail "Go 1.27.4 pin missing"
+fi
+
+if rg -n 'pade_version\s*=\s*"v0\.4\.2"' pade.tf > /dev/null; then
+  pass "template overrides PADE Consumer to v0.4.2"
+else
+  fail "pade_version must be v0.4.2 in the maintained template"
+fi
+
+if rg -n 'rc_input_ext_common_b64|rc_input_ext_env_b64|rc_input_ext_ga_b64' pade.tf; then
+  fail "obsolete multi-extension filebase64 locals still present"
+else
+  pass "pade.tf embeds only the Exp016 source-control extension"
 fi
 
 printf '== mise release artifact ==\n'

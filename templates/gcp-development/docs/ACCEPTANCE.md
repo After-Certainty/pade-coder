@@ -15,11 +15,12 @@ After startup scripts finish:
 - [ ] `gh --version`
 - [ ] `mise --version`
 - [ ] `node --version` / `npm --version` / `python --version` / `pnpm --version` / `uv --version`
-- [ ] `go version` (shared checksummed toolchain)
+- [ ] `go version` reports `go1.27.4` (shared checksummed toolchain)
 - [ ] `codex --version`
 - [ ] `cursor-agent --version` and `agent --version`
 - [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
 - [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)
+- [ ] `pade --version` reports `v0.4.2` (Registry module with template override)
 - [ ] `tmux -V` / `jq --version` / `rg --version` / `fd --version`
 - [ ] With Docker enabled: `docker version` and `docker compose version`
 - [ ] With Docker disabled: `docker` not required / not installed
@@ -62,14 +63,21 @@ With RC off and empty capabilities:
 ## PADE — trusted RC mode
 
 With `enable_trusted_rc_bindings=true` and operator-owned `rc-inputs/` (including
-`allow-capabilities.txt` as the binding allowlist source):
+`allow-capabilities.txt` as the binding allowlist source). The template example
+bundle is the Exp016 published-vocabulary handoff (`rc.source_control` /
+source-control `0.2.0`); replace for your domain before production use.
 
-- [ ] Signed handoff verifies → `verified-profile.yaml` (handoff.Verify; not `rc profile validate`)
+- [ ] No private `signer.key` present under `rc-inputs/` or materialized handoff
+- [ ] Signed handoff verifies → `verified-profile.yaml` with profile digest `d7500e07…` for the example Exp016 bundle (handoff.Verify; not `rc profile validate`)
 - [ ] Always-on `after-certainty-rc-pade-install` sync completes with pinned `rc-pade` `v0.1.0` before bind
+- [ ] Stale bindings are revoked to `capabilities: {}` before trust evaluation
 - [ ] Bindings file is non-empty for allowlisted capabilities after bind
 - [ ] Changing `allow-capabilities.txt` changes the capabilities passed into `rc-pade-bindings`
-- [ ] Authorized capability (for example `github.repo.read`) works as broker policy allows
-- [ ] Denied capability (for example write when broker returns 403) fails closed
+- [ ] Unsupported demand and allowlist rejection remain distinguishable from verification failures
+- [ ] Authorized capability (`github.repo.read`) works as broker policy allows
+- [ ] Denied capability (`github.repo.write` when broker returns 403) fails closed; write child must not run
+- [ ] Credential-safe probes follow Exp016 constraints (Material-only token, fixed `api.github.com`, `curl -q`, no token on argv, no ambient `gh`)
+- [ ] Corrupted or untrusted handoff prevents projection and capability activation
 - [ ] If verify/install fails, bindings remain empty and login still works for general tooling
 
 ## Restart and disk
