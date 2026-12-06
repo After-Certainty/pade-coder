@@ -15,6 +15,9 @@ install_release() (
   set -euo pipefail
   local destination="$1" executable="$2" url="$3" sha256="$4" format="$5" limit_mib="$6"
   local stage="$destination.partial"
+  local artifact_name tool_label
+  artifact_name="$(basename "${url%%\?*}")"
+  tool_label="$(basename "$destination")"
   if [[ ! "$sha256" =~ ^[a-f0-9]{64}$ ]]; then
     printf 'install_release: sha256 must be 64 lowercase hex characters, got %s\n' "$sha256" >&2
     return 1
@@ -27,8 +30,13 @@ install_release() (
   rm -rf "$stage"
   if [[ -x "$destination/$executable" && -f "$destination/.artifact-sha256" ]] \
     && [[ "$(cat "$destination/.artifact-sha256")" == "$sha256" ]]; then
+    printf 'install_release: %s already installed (artifact=%s limit=%sMiB)\n' \
+      "$tool_label" "$artifact_name" "$limit_mib" >&2
     return
   fi
+
+  printf 'install_release: %s executable=%s artifact=%s format=%s limit=%sMiB\n' \
+    "$tool_label" "$executable" "$artifact_name" "$format" "$limit_mib" >&2
 
   mkdir -p "$stage/payload"
   trap 'rm -rf "$stage"' EXIT

@@ -7,10 +7,11 @@ mkdir -p "$bin_dir"
 
 mise_version=v2026.11.15
 mise_dir="$releases/mise-$mise_version"
-install_release "$mise_dir" mise \
-  "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64" \
-  e73c31d180fce11e0852f354f112b1b0d7412f666d725fe3fbb39d1dfb147676 binary 100
-ln -sfn "$mise_dir/mise" "$bin_dir/mise"
+# Compressed release stays under the 100 MiB download bound (uncompressed exceeds it).
+install_release "$mise_dir" bin/mise \
+  "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64.tar.gz" \
+  5f70c8b281b4b1d1a4e69c4e80ae9f41c3fe80c5adaf7078ea11411a43e2dd5d 1 100
+ln -sfn "$mise_dir/bin/mise" "$bin_dir/mise"
 
 # Use only the template's global defaults for bootstrap. A project can still
 # override the defaults in normal interactive use after trusting its config.

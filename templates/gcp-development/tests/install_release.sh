@@ -45,6 +45,27 @@ pass() {
   printf 'PASS: %s\n' "$*"
 }
 
+content_length_bytes() {
+  local url="$1"
+  curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+    --retry 2 --connect-timeout 10 --max-time 60 --head "$url" \
+    | awk 'BEGIN { IGNORECASE = 1 } /^content-length:/ { print $2 }' \
+    | tr -d '\r' \
+    | tail -1
+}
+
+assert_under_download_limit() {
+  local label="$1" url="$2" limit_mib="$3"
+  local bytes limit_bytes
+  bytes="$(content_length_bytes "$url")"
+  [[ "$bytes" =~ ^[0-9]+$ ]] || fail "$label: missing Content-Length for $url"
+  limit_bytes=$((limit_mib * 1024 * 1024))
+  if ((bytes >= limit_bytes)); then
+    fail "$label: Content-Length ${bytes} exceeds ${limit_mib}MiB bound for $url"
+  fi
+  printf 'PASS: %s Content-Length %s < %sMiB\n' "$label" "$bytes" "$limit_mib"
+}
+
 printf '== sha256 pin shape ==\n'
 pin_count=0
 while IFS= read -r pin; do
@@ -59,6 +80,14 @@ done < <(
 )
 ((pin_count >= 4)) || fail "expected mise/codex/cursor/go digests, found $pin_count"
 pass "literal release digests are 64 lowercase hex ($pin_count unique)"
+
+printf '== mise uses compressed linux-x64 tar.gz ==\n'
+if rg -n 'mise-.*-linux-x64\.tar\.gz' "$root/scripts/development.sh" > /dev/null \
+  && ! rg -n 'mise-.*-linux-x64"' "$root/scripts/development.sh" > /dev/null; then
+  pass "development.sh pins mise-*-linux-x64.tar.gz"
+else
+  fail "development.sh must install the compressed mise linux-x64 tar.gz (not the bare binary)"
+fi
 
 printf '== install_release rejects malformed digests ==\n'
 if install_release "$tmpdir/bad-sha" tool "file:///dev/null" 'deadbeef' binary 1 2> /dev/null; then
@@ -99,19 +128,56 @@ install_release "$arch_dest" bin/tool "file://$tmpdir/tool.tgz" "$arch_sha" 1 1
 [[ -x "$arch_dest/bin/tool" ]] || fail "archive executable missing after strip-components=1"
 pass "archive strip-components layout"
 
-printf '== pinned mise artifact (optional network) ==\n'
-if [[ "${INSTALL_RELEASE_NETWORK:-0}" == 1 ]]; then
+# Linux CI always exercises the real pinned Mise artifact (credential-free HTTPS).
+# Elsewhere keep opt-in via INSTALL_RELEASE_NETWORK=1.
+run_network=0
+if [[ "${INSTALL_RELEASE_NETWORK:-0}" == 1 ]] || [[ "$(uname -s)" == Linux ]]; then
+  run_network=1
+fi
+
+printf '== pinned release sizes vs download limits ==\n'
+if ((run_network)); then
   mise_version=v2026.11.15
-  mise_sha=e73c31d180fce11e0852f354f112b1b0d7412f666d725fe3fbb39d1dfb147676
-  mise_dest="$tmpdir/mise"
-  install_release "$mise_dest" mise \
-    "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64" \
-    "$mise_sha" binary 100
-  [[ -x "$mise_dest/mise" ]] || fail "mise binary missing"
-  "$mise_dest/mise" --version > /dev/null
-  pass "pinned mise release installs and runs"
+  codex_version=0.174.0
+  cursor_version=2026.12.04-3564be9
+  go_version="$(rg -o --no-filename 'rc_go_version\s*=\s*"([^"]+)"' -r '$1' "$root/pade.tf")"
+
+  assert_under_download_limit mise \
+    "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64.tar.gz" \
+    100
+  assert_under_download_limit codex \
+    "https://github.com/openai/codex/releases/download/rust-v$codex_version/codex-package-x86_64-unknown-linux-musl.tar.gz" \
+    220
+  assert_under_download_limit cursor \
+    "https://downloads.cursor.com/lab/$cursor_version/linux/x64/agent-cli-package.tar.gz" \
+    220
+  assert_under_download_limit go \
+    "https://go.dev/dl/go${go_version}.linux-amd64.tar.gz" \
+    100
 else
-  printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 to exercise the pinned mise download\n'
+  printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 (or run on Linux) to check pinned artifact sizes\n'
+fi
+
+printf '== pinned mise artifact ==\n'
+if ((run_network)); then
+  mise_version=v2026.11.15
+  mise_sha=5f70c8b281b4b1d1a4e69c4e80ae9f41c3fe80c5adaf7078ea11411a43e2dd5d
+  mise_dest="$tmpdir/mise-$mise_version"
+  install_release "$mise_dest" bin/mise \
+    "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64.tar.gz" \
+    "$mise_sha" 1 100
+  [[ -x "$mise_dest/bin/mise" ]] || fail "mise binary missing after tar.gz install"
+  [[ "$(cat "$mise_dest/.artifact-sha256")" == "$mise_sha" ]] || fail "mise artifact digest marker mismatch"
+  # The pinned artifact is linux-x64; execute it on Linux CI, otherwise only verify layout.
+  if [[ "$(uname -s)" == Linux ]]; then
+    "$mise_dest/bin/mise" --version > /dev/null
+    pass "pinned mise tar.gz installs and runs"
+  else
+    file "$mise_dest/bin/mise" | rg -q 'ELF 64-bit' || fail "expected linux-x64 ELF mise binary"
+    pass "pinned mise tar.gz installs with expected linux-x64 layout"
+  fi
+else
+  printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 (or run on Linux) to exercise the pinned mise download\n'
 fi
 
 printf '\ninstall_release smoke tests passed.\n'
