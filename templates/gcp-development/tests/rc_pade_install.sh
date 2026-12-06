@@ -15,6 +15,7 @@ if ! command -v flock > /dev/null 2>&1; then
 fi
 
 # Record coder exp sync lifecycle; never talk to a real Coder deployment.
+# POSIX sh only: Ubuntu CI uses dash for #!/bin/sh.
 cat > "$shim_dir/coder" << 'EOF'
 #!/bin/sh
 set -eu
@@ -31,10 +32,10 @@ case "${1-} ${2-}" in
         exit 2
         ;;
     esac
-    [[ -n "$name" ]] || {
+    if [ -z "$name" ]; then
       printf 'missing sync name\n' >&2
       exit 2
-    }
+    fi
     ;;
   *)
     printf 'unexpected coder invocation: %s\n' "$*" >&2
@@ -47,25 +48,6 @@ chmod +x "$shim_dir/coder"
 export PATH="$shim_dir:$PATH"
 export HOME="$home_dir"
 export CODER_SYNC_LOG="$home_dir/coder-sync.log"
-
-# shellcheck disable=SC1091
-source "$root/scripts/releases.sh"
-
-# Some curl builds disable file://.
-download_file() (
-  set -euo pipefail
-  local url="$1" destination="$2" _limit_mib="$3"
-  case "$url" in
-    file://*)
-      cp "${url#file://}" "$destination"
-      ;;
-    *)
-      curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-        --retry 2 --connect-timeout 10 --max-time 300 --max-filesize "$((_limit_mib * 1024 * 1024))" \
-        -o "$destination" "$url"
-      ;;
-  esac
-)
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -100,7 +82,6 @@ download_file() (
   esac
 )
 OVERRIDE
-    # Substitute terraform template placeholders used by the installer.
     sed \
       -e "s|\${rc_pade_version}|$version|g" \
       -e "s|\${rc_pade_sha256}|$sha|g" \
@@ -109,53 +90,89 @@ OVERRIDE
   chmod +x "$out"
 }
 
+# Always point the installer at a local fixture so version/dir/url stay under test control.
+pin_fixture_url() {
+  local script="$1" url="$2"
+  sed -i.bak "s|^RC_PADE_URL=.*|RC_PADE_URL=\"$url\"|" "$script"
+}
+
+# After install paths are fixed from v0.1.0, force a wrong expected version for the check only.
+force_expected_version() {
+  local script="$1" want="$2"
+  # Insert immediately before the version capture so DIR/URL/BIN stay on the real pin.
+  awk -v want="$want" '
+    /^version_out=/ && !done {
+      print "RC_PADE_VERSION=\"" want "\""
+      done=1
+    }
+    { print }
+  ' "$script" > "$script.forced"
+  mv "$script.forced" "$script"
+  chmod +x "$script"
+}
+
 assert_sync_sequence() {
   local log="$1"
   [[ "$(head -n1 "$log")" == "exp sync start after-certainty-rc-pade-install" ]] \
     || fail "expected sync start first, got: $(cat "$log")"
   [[ "$(tail -n1 "$log")" == "exp sync complete after-certainty-rc-pade-install" ]] \
     || fail "expected sync complete last, got: $(cat "$log")"
-  if grep -q 'exp sync complete' "$log" && ! grep -q 'exp sync start' "$log"; then
-    fail "sync complete without start"
+}
+
+assert_no_sync_complete() {
+  local log="$1"
+  grep -q 'exp sync start after-certainty-rc-pade-install' "$log" \
+    || fail "sync start missing, log=$(cat "$log")"
+  if grep -q 'exp sync complete' "$log"; then
+    fail "sync complete recorded unexpectedly, log=$(cat "$log")"
   fi
+  [[ ! -f "$HOME/.coder-modules/after-certainty/rc-pade-install/logs/install.ok" ]] \
+    || fail "install.ok present after failure"
 }
 
 rc_pade_version=v0.1.0
 rc_pade_sha=ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
 fixture_dir="$home_dir/fixture"
 mkdir -p "$fixture_dir"
+archive_path="$fixture_dir/rc-pade-$rc_pade_version-linux-amd64.tar.gz"
 
-# Prefer the real release when network is available (Linux CI / opt-in).
-# Otherwise synthesize a local archive with a --version stub for offline gates.
-use_network=0
-if [[ "${INSTALL_RELEASE_NETWORK:-0}" == 1 ]] || [[ "$(uname -s)" == Linux ]]; then
-  use_network=1
+# Linux CI (or Linux + INSTALL_RELEASE_NETWORK) uses the real linux-amd64 archive.
+# Other hosts keep a runnable stub so --version checks remain executable locally.
+use_real_linux_artifact=0
+if [[ "$(uname -s)" == Linux ]]; then
+  use_real_linux_artifact=1
 fi
 
-if ((use_network)); then
-  artifact_url="https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz"
-  artifact_sha="$rc_pade_sha"
+if ((use_real_linux_artifact)) || [[ "${INSTALL_RELEASE_NETWORK:-0}" == 1 ]]; then
+  curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+    --retry 2 --connect-timeout 10 --max-time 300 \
+    -o "$archive_path" \
+    "https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz"
+  got_sha="$(sha256sum "$archive_path" | awk '{print $1}')"
+  [[ "$got_sha" == "$rc_pade_sha" ]] || fail "downloaded rc-pade digest mismatch"
+  pass "published rc-pade v0.1.0 digest matches pin"
+fi
+
+if ((use_real_linux_artifact)); then
+  :
 else
+  # Runnable stub for non-Linux hosts (cannot exec the linux-amd64 ELF).
   printf '#!/bin/sh\necho "rc-pade %s (test)"\n' "$rc_pade_version" > "$fixture_dir/rc-pade"
   chmod +x "$fixture_dir/rc-pade"
-  tar -C "$fixture_dir" -czf "$fixture_dir/rc-pade.tar.gz" rc-pade
-  artifact_sha="$(sha256sum "$fixture_dir/rc-pade.tar.gz" | awk '{print $1}')"
-  artifact_url="file://$fixture_dir/rc-pade.tar.gz"
+  tar -C "$fixture_dir" -czf "$archive_path" rc-pade
+  rc_pade_sha="$(sha256sum "$archive_path" | awk '{print $1}')"
 fi
+artifact_url="file://$archive_path"
 
 printf '== fresh missing binary installs before sync complete ==\n'
 : > "$CODER_SYNC_LOG"
-rm -rf "$HOME/.local" "$HOME/.coder-modules" "$HOME/.local/share"
+rm -rf "$HOME/.local" "$HOME/.coder-modules"
 script="$home_dir/run-fresh.sh"
-render_script "$rc_pade_version" "$artifact_sha" "$script"
-# Point the rendered installer at the fixture URL when offline by rewriting the URL line.
-if ((!use_network)); then
-  sed -i.bak "s|RC_PADE_URL=.*|RC_PADE_URL=\"$artifact_url\"|" "$script"
-fi
+render_script "$rc_pade_version" "$rc_pade_sha" "$script"
+pin_fixture_url "$script" "$artifact_url"
 bash -euo pipefail "$script"
 [[ -x "$HOME/.local/bin/rc-pade" ]] || fail "rc-pade not installed"
 assert_sync_sequence "$CODER_SYNC_LOG"
-# Ensure complete happened after the binary existed: marker file is written before complete.
 [[ -f "$HOME/.coder-modules/after-certainty/rc-pade-install/logs/install.ok" ]] \
   || fail "install.ok missing after successful sync"
 pass "fresh install completes sync after binary is present"
@@ -169,29 +186,45 @@ bash -euo pipefail "$script"
 assert_sync_sequence "$CODER_SYNC_LOG"
 pass "restart skips re-download and still completes sync"
 
-printf '== version failure never completes sync ==\n'
+printf '== version mismatch never completes sync ==\n'
 : > "$CODER_SYNC_LOG"
+rm -f "$HOME/.coder-modules/after-certainty/rc-pade-install/logs/install.ok"
 bad_script="$home_dir/run-bad-version.sh"
-render_script "v9.9.9" "$artifact_sha" "$bad_script"
-if ((!use_network)); then
-  sed -i.bak "s|RC_PADE_URL=.*|RC_PADE_URL=\"$artifact_url\"|" "$bad_script"
-fi
-# Pre-seed the release dir so install_release skips download but version check fails.
-# For network mode, install real binary under expected path then force wrong expected version.
-if ((use_network)); then
-  :
-fi
-if bash -euo pipefail "$bad_script"; then
+# Keep real v0.1.0 install destination/url/digest; only the asserted version is wrong.
+render_script "$rc_pade_version" "$rc_pade_sha" "$bad_script"
+pin_fixture_url "$bad_script" "$artifact_url"
+force_expected_version "$bad_script" "v9.9.9"
+fail_log="$home_dir/bad-version.log"
+if bash -euo pipefail "$bad_script" > "$fail_log" 2>&1; then
   fail "expected version mismatch to fail"
 fi
-if grep -q 'exp sync complete' "$CODER_SYNC_LOG"; then
-  fail "sync complete recorded after version failure"
+grep -q 'STOP: rc-pade version mismatch want=v9.9.9' "$fail_log" \
+  || fail "missing version-mismatch diagnostic, log=$(cat "$fail_log")"
+assert_no_sync_complete "$CODER_SYNC_LOG"
+pass "version mismatch diagnostic without sync complete"
+
+printf '== nonzero --version exit never completes sync ==\n'
+: > "$CODER_SYNC_LOG"
+rm -rf "$HOME/.local/share/coder-development/releases/rc-pade-$rc_pade_version"
+rm -f "$HOME/.local/bin/rc-pade" "$HOME/.coder-modules/after-certainty/rc-pade-install/logs/install.ok"
+fail_bin_dir="$fixture_dir/fail-version"
+mkdir -p "$fail_bin_dir"
+printf '#!/bin/sh\nprintf "version probe failed\\n" >&2\nexit 3\n' > "$fail_bin_dir/rc-pade"
+chmod +x "$fail_bin_dir/rc-pade"
+fail_archive="$fixture_dir/rc-pade-fail-version.tar.gz"
+tar -C "$fail_bin_dir" -czf "$fail_archive" rc-pade
+fail_sha="$(sha256sum "$fail_archive" | awk '{print $1}')"
+fail_script="$home_dir/run-fail-version.sh"
+render_script "$rc_pade_version" "$fail_sha" "$fail_script"
+pin_fixture_url "$fail_script" "file://$fail_archive"
+fail_log="$home_dir/fail-version.log"
+if bash -euo pipefail "$fail_script" > "$fail_log" 2>&1; then
+  fail "expected nonzero --version to fail"
 fi
 grep -q 'exp sync start after-certainty-rc-pade-install' "$CODER_SYNC_LOG" \
-  || fail "sync start missing on version failure path"
-[[ ! -f "$HOME/.coder-modules/after-certainty/rc-pade-install/logs/install.ok" ]] \
-  || fail "install.ok present after version failure"
-pass "version mismatch starts sync but never completes it"
+  || fail "sync start missing on --version failure"
+assert_no_sync_complete "$CODER_SYNC_LOG"
+pass "nonzero --version exit never completes sync"
 
 printf '== checksum failure never completes sync ==\n'
 : > "$CODER_SYNC_LOG"
@@ -200,15 +233,11 @@ rm -f "$HOME/.local/bin/rc-pade" "$HOME/.coder-modules/after-certainty/rc-pade-i
 bad_sha_script="$home_dir/run-bad-sha.sh"
 bad_sha='0000000000000000000000000000000000000000000000000000000000000000'
 render_script "$rc_pade_version" "$bad_sha" "$bad_sha_script"
-if ((!use_network)); then
-  sed -i.bak "s|RC_PADE_URL=.*|RC_PADE_URL=\"$artifact_url\"|" "$bad_sha_script"
-fi
+pin_fixture_url "$bad_sha_script" "$artifact_url"
 if bash -euo pipefail "$bad_sha_script"; then
   fail "expected checksum mismatch to fail"
 fi
-if grep -q 'exp sync complete' "$CODER_SYNC_LOG"; then
-  fail "sync complete recorded after checksum failure"
-fi
+assert_no_sync_complete "$CODER_SYNC_LOG"
 pass "checksum mismatch never completes sync"
 
 printf '\nrc_pade_install regressions passed.\n'
