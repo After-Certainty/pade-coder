@@ -94,7 +94,7 @@ Installed at start (non-blocking for login):
 | Codex CLI                                       | SHA-pinned release                            | `0.174.0`                                    |
 | Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
 | rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
-| rc-pade                                         | SHA-pinned GitHub Release binary              | `v0.1.0`                                     |
+| rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
 | Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
 | code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
 | VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
@@ -162,11 +162,11 @@ source = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pad
 
 ### Binding modes
 
-| Mode            | Configuration                                          | Behavior                                                         |
-| --------------- | ------------------------------------------------------ | ---------------------------------------------------------------- |
-| General-purpose | `enable_trusted_rc_bindings=false`, empty capabilities | PADE empty bindings; `rc` / `rc-pade` CLIs still installed       |
-| Static          | RC off + non-empty `pade_broker_capabilities`          | Module writes static broker-only bindings                        |
-| Trusted RC      | `enable_trusted_rc_bindings=true`                      | Dynamic empty map → verify → rc-pade sync gate → bind            |
+| Mode            | Configuration                                          | Behavior                                                   |
+| --------------- | ------------------------------------------------------ | ---------------------------------------------------------- |
+| General-purpose | `enable_trusted_rc_bindings=false`, empty capabilities | PADE empty bindings; `rc` / `rc-pade` CLIs still installed |
+| Static          | RC off + non-empty `pade_broker_capabilities`          | Module writes static broker-only bindings                  |
+| Trusted RC      | `enable_trusted_rc_bindings=true`                      | Dynamic empty map → verify → bind (waits on rc-pade sync)  |
 
 When RC is enabled, replace [`rc-inputs/`](rc-inputs/) trust, policy,
 [`allow-capabilities.txt`](rc-inputs/allow-capabilities.txt), and handoff
@@ -180,8 +180,8 @@ ordinary development.
 Preserved RC behavior: GCE workload identity, signed-handoff verification,
 operator-owned projection policy and capability allowlist, pinned verifier
 toolchain (still source-built from `rc-demos` / `go-rc-profiler`), fail-closed
-bindings, Exp015 sync ordering (`after-certainty-rc-pade-install` remains a
-sync gate for the always-on release binary).
+bindings, Exp015 sync ordering (`after-certainty-rc-pade-install` is the sole
+always-on checksum-pinned rc-pade installer that bindings wait on).
 
 ## Lifecycle
 

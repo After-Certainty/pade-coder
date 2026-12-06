@@ -23,8 +23,9 @@ locals {
 
   rc_demos_commit          = "853eab3c2c04f9d1059b2dbd64ea91996828a3a9"
   rc_go_rc_profiler_commit = "5d2e860e48842b89ec83414123a7e59228f61d36"
-  # Always-on development pin (scripts/development.sh); sync gate asserts this version.
+  # Always-on checksum-pinned release installed by coder_script.rc_pade_install.
   rc_pade_version = "v0.1.0"
+  rc_pade_sha256  = "ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b"
 }
 
 # Single operator-owned allowlist source: rc-inputs/allow-capabilities.txt.
@@ -48,9 +49,9 @@ module "pade" {
   broker_capabilities = local.pade_capabilities
 }
 
-# Optional trusted downstream path: verify signed handoff, assert the always-on
-# rc-pade release pin, then bind through modules/rc-pade-bindings. Disabled by
-# default so general-purpose development does not require the Experiment 015 handoff.
+# Optional trusted downstream path: verify signed handoff, then bind through
+# modules/rc-pade-bindings. Disabled by default so general-purpose development
+# does not require the Experiment 015 handoff. rc-pade itself is always installed.
 resource "coder_script" "rc_handoff_verify" {
   count              = local.rc_enabled ? data.coder_workspace.me.start_count : 0
   agent_id           = coder_agent.main.id
@@ -84,16 +85,18 @@ resource "coder_script" "rc_handoff_verify" {
 }
 
 resource "coder_script" "rc_pade_install" {
-  count              = local.rc_enabled ? data.coder_workspace.me.start_count : 0
+  count              = data.coder_workspace.me.start_count
   agent_id           = coder_agent.main.id
-  display_name       = "Verify pinned rc-pade"
+  display_name       = "Install pinned rc-pade"
   run_on_start       = true
   start_blocks_login = false
-  timeout            = 300
+  timeout            = 600
   script = join("\n", [
     local.user_script_header,
+    local.download_script,
     templatefile("${path.module}/scripts/rc-install.sh.tftpl", {
       rc_pade_version = local.rc_pade_version
+      rc_pade_sha256  = local.rc_pade_sha256
     }),
   ])
 }

@@ -1,12 +1,17 @@
 SELF="after-certainty-rc-pade-install"
 LOG_DIR="$HOME/.coder-modules/after-certainty/rc-pade-install/logs"
 CACHE_DIR="$HOME/.coder-modules/after-certainty/rc-pade-install/cache"
+RELEASES="$HOME/.local/share/coder-development/releases"
 BIN_DIR="$HOME/.local/bin"
 RC_PADE_VERSION='${rc_pade_version}'
+RC_PADE_SHA256='${rc_pade_sha256}'
+RC_PADE_DIR="$RELEASES/rc-pade-$RC_PADE_VERSION"
 RC_PADE_BIN="$BIN_DIR/rc-pade"
-mkdir -p "$LOG_DIR" "$CACHE_DIR" "$BIN_DIR"
-exec {run_lock}>"$CACHE_DIR/run.lock"
-flock "$run_lock"
+RC_PADE_URL="https://github.com/After-Certainty/rc-pade/releases/download/$RC_PADE_VERSION/rc-pade-$RC_PADE_VERSION-linux-amd64.tar.gz"
+mkdir -p "$LOG_DIR" "$CACHE_DIR" "$BIN_DIR" "$RELEASES"
+# Fixed FD keeps this portable across Bash 3.2 (local macOS) and Bash 5 (Debian).
+exec 8> "$CACHE_DIR/run.lock"
+flock 8
 exec > >(tee "$LOG_DIR/run.log") 2>&1
 say() { printf 'rc-pade-install: %s\n' "$*"; }
 
@@ -20,17 +25,20 @@ cleanup() {
 trap cleanup EXIT
 rm -f "$LOG_DIR/install.ok"
 
-# Ordering gate for modules/rc-pade-bindings. The binary is installed always-on
-# by development tooling via install_release; this sync only verifies the pin.
+# Always-on checksum-pinned installer. Bindings (when enabled) wait on this sync
+# unit; do not depend on unrelated development tooling finishing first.
 coder exp sync start "$SELF"
 
-say "checking_rc_pade path=$RC_PADE_BIN expected_version=$RC_PADE_VERSION"
+say "installing_rc_pade version=$RC_PADE_VERSION artifact=$(basename "$RC_PADE_URL") limit=32MiB"
+install_release "$RC_PADE_DIR" rc-pade "$RC_PADE_URL" "$RC_PADE_SHA256" 0 32
+ln -sfn "$RC_PADE_DIR/rc-pade" "$RC_PADE_BIN"
+
 if [[ ! -x "$RC_PADE_BIN" ]]; then
-  say "STOP: pinned rc-pade missing at $RC_PADE_BIN (development tooling must install the release first)"
+  say "STOP: rc-pade missing or not executable at $RC_PADE_BIN"
   exit 1
 fi
 
-version_out="$("$RC_PADE_BIN" --version 2>&1 || true)"
+version_out="$("$RC_PADE_BIN" --version)"
 say "rc_pade_version_output=$version_out"
 case "$version_out" in
   *"$RC_PADE_VERSION"*) ;;

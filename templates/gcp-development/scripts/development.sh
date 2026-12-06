@@ -43,18 +43,12 @@ install_release "$cursor_dir" cursor-agent \
 ln -sfn "$cursor_dir/cursor-agent" "$bin_dir/cursor-agent"
 ln -sfn "$cursor_dir/cursor-agent" "$bin_dir/agent"
 
-# Always-on RC CLIs for general development (independent of trusted RC bindings).
+# Always-on rc-cli for general development (independent of trusted RC bindings).
 # Profile validate (rc) is not signed-handoff verification and is not wired into bind.
+# rc-pade is installed by the always-on after-certainty-rc-pade-install sync unit.
 rc_cli_version=0.6.3
 rc_cli_dir="$releases/rc-cli-$rc_cli_version"
 install_release "$rc_cli_dir" bin/rc \
   "https://github.com/runtimeconditions/rc-cli/releases/download/v$rc_cli_version/rc-cli_${rc_cli_version}_linux_amd64.tar.gz" \
   87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1 0 32
 ln -sfn "$rc_cli_dir/bin/rc" "$bin_dir/rc"
-
-rc_pade_version=v0.1.0
-rc_pade_dir="$releases/rc-pade-$rc_pade_version"
-install_release "$rc_pade_dir" rc-pade \
-  "https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz" \
-  ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b 0 32
-ln -sfn "$rc_pade_dir/rc-pade" "$bin_dir/rc-pade"

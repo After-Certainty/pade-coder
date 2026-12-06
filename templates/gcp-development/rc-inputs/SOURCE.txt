@@ -21,12 +21,13 @@ rc-cli (always-on development tooling):
   artifact: rc-cli_0.6.3_linux_amd64.tar.gz
   sha256: 87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1
   install path: ~/.local/bin/rc
-rc-pade (always-on development tooling; sync gate when RC enabled):
+rc-pade (always-on checksum-pinned sync installer; bindings wait when RC enabled):
   version: v0.1.0
   artifact: rc-pade-v0.1.0-linux-amd64.tar.gz
   sha256: ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
   install path: ~/.local/bin/rc-pade
   sync: after-certainty-rc-pade-install
+  note: not installed from development.sh (avoids race with trusted-RC bind)
 pade-coder bindings module:
   ref: c40ba8c49c987f7b2ea9c1e42eb40fd6c36630a5
   sync: after-certainty-rc-pade-bindings

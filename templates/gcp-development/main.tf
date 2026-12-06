@@ -53,7 +53,7 @@ variable "pade_broker_capabilities" {
 }
 
 variable "enable_trusted_rc_bindings" {
-  description = "When true, run the optional trusted RC signed-handoff verify → rc-pade sync gate → bind path. RC CLIs (rc, rc-pade) are always installed for general development; this flag only enables the Experiment 015 handoff/bind scripts."
+  description = "When true, run the optional trusted RC signed-handoff verify → bind path. rc-cli and rc-pade are always installed for general development; this flag only enables the Experiment 015 handoff/bind scripts."
   type        = bool
   default     = false
 }

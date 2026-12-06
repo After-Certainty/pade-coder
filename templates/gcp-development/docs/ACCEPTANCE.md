@@ -65,7 +65,7 @@ With `enable_trusted_rc_bindings=true` and operator-owned `rc-inputs/` (includin
 `allow-capabilities.txt` as the binding allowlist source):
 
 - [ ] Signed handoff verifies → `verified-profile.yaml` (handoff.Verify; not `rc profile validate`)
-- [ ] Sync gate asserts pinned release `rc-pade` `v0.1.0` before bind
+- [ ] Always-on `after-certainty-rc-pade-install` sync completes with pinned `rc-pade` `v0.1.0` before bind
 - [ ] Bindings file is non-empty for allowlisted capabilities after bind
 - [ ] Changing `allow-capabilities.txt` changes the capabilities passed into `rc-pade-bindings`
 - [ ] Authorized capability (for example `github.repo.read`) works as broker policy allows

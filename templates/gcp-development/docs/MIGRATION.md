@@ -22,7 +22,7 @@ Do not rewrite that archive to match this operational template.
 | RC handoff          | Always ran Exp015 bundle     | Optional (`enable_trusted_rc_bindings=false` by default)                       |
 | Static capabilities | Edit HCL only                | `pade_broker_capabilities` when RC is off                                      |
 | RC allowlist        | Easy to drift from HCL       | Parsed from `rc-inputs/allow-capabilities.txt` into the bindings module        |
-| rc-pade             | Source-built from git commit | Always-on SHA-pinned GitHub Release `v0.1.0`                                   |
+| rc-pade             | Source-built from git commit | Always-on SHA-pinned GitHub Release `v0.1.0` via dedicated sync unit           |
 | rc-cli (`rc`)       | Not installed                | Always-on SHA-pinned Runtime Conditions release `v0.6.3`                       |
 | Metrics             | Stock `top`/`free`/`df` awk  | `coder stat` against `$HOME`                                                   |
 | Browser IDEs        | code-server + JetBrains on   | Off by default; optional code-server / VS Code Web                             |

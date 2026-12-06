@@ -91,6 +91,7 @@ done < <(
   {
     rg -o --no-filename '[a-f0-9]{40,}' "$root/scripts/development.sh" || true
     rg -o --no-filename 'rc_go_sha256\s*=\s*"([a-f0-9]+)"' -r '$1' "$root/pade.tf" || true
+    rg -o --no-filename 'rc_pade_sha256\s*=\s*"([a-f0-9]+)"' -r '$1' "$root/pade.tf" || true
   } | sort -u
 )
 ((pin_count >= 6)) || fail "expected mise/codex/cursor/rc-cli/rc-pade/go digests, found $pin_count"
@@ -104,12 +105,13 @@ else
   fail "development.sh must install the compressed mise linux-x64 tar.gz (not the bare binary)"
 fi
 
-printf '== rc release pins in development.sh ==\n'
+printf '== rc release pins ==\n'
 if rg -n 'rc-cli_.*_linux_amd64\.tar\.gz' "$root/scripts/development.sh" > /dev/null \
-  && rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' "$root/scripts/development.sh" > /dev/null; then
-  pass "development.sh pins rc-cli and rc-pade linux-amd64 tar.gz releases"
+  && rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' "$root/scripts/rc-install.sh.tftpl" > /dev/null \
+  && ! rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' "$root/scripts/development.sh" > /dev/null; then
+  pass "rc-cli pinned in development.sh; rc-pade pinned solely in rc-install sync unit"
 else
-  fail "development.sh must pin rc-cli and rc-pade release tar.gz artifacts"
+  fail "rc-cli/rc-pade release pin placement incorrect"
 fi
 
 printf '== install_release rejects malformed digests ==\n'

@@ -22,7 +22,7 @@ active_templates=(scripts/*.tftpl)
 
 printf '== shell script analysis ==\n'
 if command -v shellcheck > /dev/null 2>&1; then
-  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh; then
+  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh tests/rc_pade_install.sh; then
     pass "shellcheck on scripts and tests"
   else
     fail "shellcheck on scripts or tests"
@@ -81,18 +81,31 @@ else
 fi
 
 if rg -n 'rc-cli_.*_linux_amd64\.tar\.gz' scripts/development.sh > /dev/null \
-  && rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' scripts/development.sh > /dev/null \
-  && rg -n '\$bin_dir/rc"' scripts/development.sh > /dev/null \
-  && rg -n '\$bin_dir/rc-pade"' scripts/development.sh > /dev/null; then
-  pass "development tooling always installs rc-cli and rc-pade releases"
+  && rg -n '\$bin_dir/rc"' scripts/development.sh > /dev/null; then
+  pass "development tooling always installs rc-cli"
 else
-  fail "rc-cli / rc-pade release installs missing from development.sh"
+  fail "rc-cli release install missing from development.sh"
 fi
 
-if rg -n 'go build|archive/\$RC_PADE_COMMIT|GOMODCACHE|cmd/rc-pade' scripts/rc-install.sh.tftpl; then
-  fail "rc-install still source-builds rc-pade"
+if rg -n 'resource "coder_script" "rc_pade_install"' -A6 pade.tf | rg -n 'count\s*=\s*data\.coder_workspace\.me\.start_count' > /dev/null \
+  && ! rg -n 'resource "coder_script" "rc_pade_install"' -A6 pade.tf | rg -n 'local\.rc_enabled' > /dev/null; then
+  pass "rc-pade install sync unit is always-on (start_count)"
 else
-  pass "rc-install is a version/sync gate (no source build)"
+  fail "rc_pade_install must run for every start, not only when RC is enabled"
+fi
+
+if rg -n 'install_release.*rc-pade|install_release "\$RC_PADE_DIR" rc-pade' scripts/rc-install.sh.tftpl > /dev/null \
+  && rg -n 'coder exp sync complete' scripts/rc-install.sh.tftpl > /dev/null \
+  && ! rg -n 'go build|archive/\$RC_PADE_COMMIT|GOMODCACHE|cmd/rc-pade' scripts/rc-install.sh.tftpl; then
+  pass "rc-install is the sole checksum-pinned rc-pade installer + sync unit"
+else
+  fail "rc-install must install_release rc-pade and complete sync (no source build)"
+fi
+
+if rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' scripts/development.sh; then
+  fail "rc-pade must not also be installed from development.sh"
+else
+  pass "no duplicate rc-pade install in development.sh"
 fi
 
 if rg -n 'rc_pade_bind_commit' pade.tf scripts/; then
@@ -272,10 +285,10 @@ fi
 
 printf '== rc release artifacts ==\n'
 if rg -n 'rc_cli_version=0\.6\.3' scripts/development.sh > /dev/null \
-  && rg -n 'rc_pade_version=v0\.1\.0' scripts/development.sh > /dev/null \
   && rg -n 'rc-cli_\$\{rc_cli_version\}_linux_amd64\.tar\.gz' scripts/development.sh > /dev/null \
-  && rg -n 'rc-pade-\$rc_pade_version-linux-amd64\.tar\.gz' scripts/development.sh > /dev/null \
-  && rg -n 'rc_pade_version\s*=\s*"v0\.1\.0"' pade.tf > /dev/null; then
+  && rg -n 'rc_pade_version\s*=\s*"v0\.1\.0"' pade.tf > /dev/null \
+  && rg -n 'rc_pade_sha256\s*=\s*"ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b"' pade.tf > /dev/null \
+  && rg -n 'rc-pade-\$RC_PADE_VERSION-linux-amd64\.tar\.gz' scripts/rc-install.sh.tftpl > /dev/null; then
   pass "rc-cli v0.6.3 and rc-pade v0.1.0 release pins present"
 else
   fail "rc-cli / rc-pade version pins missing or drifted"
@@ -286,6 +299,13 @@ if bash tests/install_release.sh; then
   pass "install_release credential-free smoke"
 else
   fail "install_release smoke failed"
+fi
+
+printf '== rc-pade install sync regressions ==\n'
+if bash tests/rc_pade_install.sh; then
+  pass "rc-pade install sync regressions"
+else
+  fail "rc-pade install sync regressions failed"
 fi
 
 if ((failures > 0)); then
