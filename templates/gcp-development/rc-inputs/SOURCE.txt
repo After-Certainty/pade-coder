@@ -11,12 +11,20 @@ Ownership when enabled:
   pade-coder: module.pade.broker_binding / bindings_path / scripts; modules/rc-pade-bindings
 
 Trust root: handoff.Verify (signed evidence). No validation-report.yaml in the active path.
+rc profile validate (rc-cli) is available for general development and is not the trust root.
 Verifier:
   source: rc-inputs/verify-handoff/main.go
   rc-demos commit: 853eab3c2c04f9d1059b2dbd64ea91996828a3a9
   go-rc-profiler commit: 5d2e860e48842b89ec83414123a7e59228f61d36
-rc-pade bind:
-  commit: 43226ef96ae09419b6253a6eb364fd44a0ac1305
+rc-cli (always-on development tooling):
+  version: v0.6.3
+  artifact: rc-cli_0.6.3_linux_amd64.tar.gz
+  sha256: 87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1
+  install path: ~/.local/bin/rc
+rc-pade (always-on development tooling; sync gate when RC enabled):
+  version: v0.1.0
+  artifact: rc-pade-v0.1.0-linux-amd64.tar.gz
+  sha256: ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
   install path: ~/.local/bin/rc-pade
   sync: after-certainty-rc-pade-install
 pade-coder bindings module:

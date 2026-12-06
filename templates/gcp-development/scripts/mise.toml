@@ -3,3 +3,8 @@ node = "24.21.0"
 python = "3.13.11"
 pnpm = "11.5.2"
 uv = "0.12.15"
+
+# System config (/etc/mise): keep the template-managed Mise binary pinned.
+[settings]
+self_update.auto = false
+disable_update_warning = true

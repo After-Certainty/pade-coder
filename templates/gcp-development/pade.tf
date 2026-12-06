@@ -2,7 +2,7 @@ locals {
   rc_enabled        = var.enable_trusted_rc_bindings
   pade_capabilities = local.rc_enabled ? toset([]) : var.pade_broker_capabilities
 
-  # Shared checksummed Go toolchain for development tooling and optional RC builds.
+  # Shared checksummed Go toolchain for development tooling and optional RC verifier builds.
   rc_go_version = "1.26.10"
   rc_go_sha256  = "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5"
 
@@ -23,7 +23,8 @@ locals {
 
   rc_demos_commit          = "853eab3c2c04f9d1059b2dbd64ea91996828a3a9"
   rc_go_rc_profiler_commit = "5d2e860e48842b89ec83414123a7e59228f61d36"
-  rc_pade_bind_commit      = "43226ef96ae09419b6253a6eb364fd44a0ac1305"
+  # Always-on development pin (scripts/development.sh); sync gate asserts this version.
+  rc_pade_version = "v0.1.0"
 }
 
 # Single operator-owned allowlist source: rc-inputs/allow-capabilities.txt.
@@ -47,9 +48,9 @@ module "pade" {
   broker_capabilities = local.pade_capabilities
 }
 
-# Optional trusted downstream path: verify signed handoff, install pinned
-# rc-pade, then bind through modules/rc-pade-bindings. Disabled by default so
-# general-purpose development does not require the Experiment 015 handoff.
+# Optional trusted downstream path: verify signed handoff, assert the always-on
+# rc-pade release pin, then bind through modules/rc-pade-bindings. Disabled by
+# default so general-purpose development does not require the Experiment 015 handoff.
 resource "coder_script" "rc_handoff_verify" {
   count              = local.rc_enabled ? data.coder_workspace.me.start_count : 0
   agent_id           = coder_agent.main.id
@@ -85,16 +86,14 @@ resource "coder_script" "rc_handoff_verify" {
 resource "coder_script" "rc_pade_install" {
   count              = local.rc_enabled ? data.coder_workspace.me.start_count : 0
   agent_id           = coder_agent.main.id
-  display_name       = "Install pinned rc-pade"
+  display_name       = "Verify pinned rc-pade"
   run_on_start       = true
   start_blocks_login = false
-  timeout            = 1800
+  timeout            = 300
   script = join("\n", [
     local.user_script_header,
-    local.download_script,
-    local.go_toolchain_script,
     templatefile("${path.module}/scripts/rc-install.sh.tftpl", {
-      rc_pade_bind_commit = local.rc_pade_bind_commit
+      rc_pade_version = local.rc_pade_version
     }),
   ])
 }

@@ -61,16 +61,44 @@ else
   fail "mise.toml missing expected tools"
 fi
 
+if rg -n 'self_update\.auto\s*=\s*false' scripts/mise.toml > /dev/null \
+  && rg -n 'disable_update_warning\s*=\s*true' scripts/mise.toml > /dev/null; then
+  pass "mise.toml disables self-update and update warnings"
+else
+  fail "mise.toml missing self_update.auto=false / disable_update_warning"
+fi
+
 if rg -n '^go\s*=' scripts/mise.toml; then
   fail "Go must not be managed by Mise"
 else
   pass "Go not listed in mise.toml"
 fi
 
-if rg -n 'install_workspace_go|rc_go_sha256|go\.dev/dl' pade.tf development.tf scripts/go-toolchain.sh.tftpl scripts/development.sh scripts/rc-install.sh.tftpl scripts/rc-verify.sh.tftpl > /dev/null; then
+if rg -n 'install_workspace_go|rc_go_sha256|go\.dev/dl' pade.tf development.tf scripts/go-toolchain.sh.tftpl scripts/development.sh scripts/rc-verify.sh.tftpl > /dev/null; then
   pass "RC/dev Go remains checksum-installed"
 else
   fail "checksummed Go install path missing"
+fi
+
+if rg -n 'rc-cli_.*_linux_amd64\.tar\.gz' scripts/development.sh > /dev/null \
+  && rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' scripts/development.sh > /dev/null \
+  && rg -n '\$bin_dir/rc"' scripts/development.sh > /dev/null \
+  && rg -n '\$bin_dir/rc-pade"' scripts/development.sh > /dev/null; then
+  pass "development tooling always installs rc-cli and rc-pade releases"
+else
+  fail "rc-cli / rc-pade release installs missing from development.sh"
+fi
+
+if rg -n 'go build|archive/\$RC_PADE_COMMIT|GOMODCACHE|cmd/rc-pade' scripts/rc-install.sh.tftpl; then
+  fail "rc-install still source-builds rc-pade"
+else
+  pass "rc-install is a version/sync gate (no source build)"
+fi
+
+if rg -n 'rc_pade_bind_commit' pade.tf scripts/; then
+  fail "obsolete rc_pade_bind_commit pin still present"
+else
+  pass "obsolete rc-pade source commit pin removed"
 fi
 
 if rg -n '\btmux\b' scripts/system-tools.sh > /dev/null; then
@@ -240,6 +268,17 @@ if rg -n 'mise-.*-linux-x64\.tar\.gz' scripts/development.sh > /dev/null \
   pass "development tooling installs compressed mise linux-x64 tar.gz"
 else
   fail "mise must use the compressed linux-x64.tar.gz artifact under the download bound"
+fi
+
+printf '== rc release artifacts ==\n'
+if rg -n 'rc_cli_version=0\.6\.3' scripts/development.sh > /dev/null \
+  && rg -n 'rc_pade_version=v0\.1\.0' scripts/development.sh > /dev/null \
+  && rg -n 'rc-cli_\$\{rc_cli_version\}_linux_amd64\.tar\.gz' scripts/development.sh > /dev/null \
+  && rg -n 'rc-pade-\$rc_pade_version-linux-amd64\.tar\.gz' scripts/development.sh > /dev/null \
+  && rg -n 'rc_pade_version\s*=\s*"v0\.1\.0"' pade.tf > /dev/null; then
+  pass "rc-cli v0.6.3 and rc-pade v0.1.0 release pins present"
+else
+  fail "rc-cli / rc-pade version pins missing or drifted"
 fi
 
 printf '== install_release smoke ==\n'

@@ -18,6 +18,8 @@ After startup scripts finish:
 - [ ] `go version` (shared checksummed toolchain)
 - [ ] `codex --version`
 - [ ] `cursor-agent --version` and `agent --version`
+- [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
+- [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)
 - [ ] `tmux -V` / `jq --version` / `rg --version` / `fd --version`
 - [ ] With Docker enabled: `docker version` and `docker compose version`
 - [ ] With Docker disabled: `docker` not required / not installed
@@ -54,15 +56,16 @@ With RC off and empty capabilities:
 
 - [ ] PADE CLI installs (`pade --version`)
 - [ ] Bindings remain empty (`capabilities: {}`)
-- [ ] Development tooling still available
+- [ ] Development tooling still available, including `rc` and `rc-pade`
+- [ ] `rc profile validate` is available for local profile work and is **not** used as the signed-handoff trust root
 
 ## PADE — trusted RC mode
 
 With `enable_trusted_rc_bindings=true` and operator-owned `rc-inputs/` (including
 `allow-capabilities.txt` as the binding allowlist source):
 
-- [ ] Signed handoff verifies → `verified-profile.yaml`
-- [ ] Pinned `rc-pade` installs
+- [ ] Signed handoff verifies → `verified-profile.yaml` (handoff.Verify; not `rc profile validate`)
+- [ ] Sync gate asserts pinned release `rc-pade` `v0.1.0` before bind
 - [ ] Bindings file is non-empty for allowlisted capabilities after bind
 - [ ] Changing `allow-capabilities.txt` changes the capabilities passed into `rc-pade-bindings`
 - [ ] Authorized capability (for example `github.repo.read`) works as broker policy allows
