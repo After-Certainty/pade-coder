@@ -145,6 +145,7 @@ Distinguish layers carefully:
 | Gate | Kind | Status at this checkpoint |
 |---|---|---|
 | Template static regressions (`./tests/run.sh`) | Automated | Required for PR |
+| Rendered `rc-verify` success + corrupted-signature fail-closed | Automated executable (`tests/rc_verify.sh`) | Required for PR; not live acceptance |
 | Terraform fmt / validate / module tests | Automated | Required for PR |
 | Registry module consumption in HCL | Automated (source pin) | Asserted |
 | Checksum-verified rc-cli / rc-pade / PADE install scripts | Automated / simulated stubs | Asserted; live install deferred |

@@ -15,26 +15,26 @@ Do not rewrite those archives to match this operational template.
 
 ## What changed
 
-| Area                | Previous dogfood             | This template                                                                  |
-| ------------------- | ---------------------------- | ------------------------------------------------------------------------------ |
-| PADE module source  | Git pin into `pade-coder`    | Registry `registry.coder.com/after-certainty/pade/coder` `1.0.0`               |
-| `rc-pade-bindings`  | Git pin                      | Same proven pin (`c40ba8c…`)                                                   |
-| Service account     | Hardcoded After-Certainty SA | Required `workspace_service_account` variable                                  |
-| Public IP           | Always on                    | Off by default (`enable_public_ip`); requires Cloud NAT/egress when private    |
-| Boot disk size      | Provider/image default       | Parameter default 30 GiB                                                       |
-| Autostop            | None / ad-hoc                | Coder template TTL (`coder templates edit --default-ttl`); no guest `shutdown` |
-| Disk on delete      | Often misunderstood          | Retained across stop/start; **destroyed with workspace deletion**              |
-| RC handoff          | Always ran Exp015 bundle     | Optional Exp016 published-vocabulary example (`enable_trusted_rc_bindings=false` by default) |
-| Static capabilities | Edit HCL only                | `pade_broker_capabilities` when RC is off                                      |
-| RC allowlist        | Easy to drift from HCL       | Parsed from `rc-inputs/allow-capabilities.txt` into the bindings module        |
-| Projection policy   | `match.kind: source_control` | `match.kind: rc.source_control` (Exp016)                                       |
-| Verifier pin        | Older rc-demos + go-rc-profiler | rc-demos `v0.1.0` / `8d1231b…` (no go-rc-profiler)                          |
-| rc-pade             | Source-built from git commit | Always-on SHA-pinned GitHub Release `v0.1.0` via dedicated sync unit           |
-| rc-cli (`rc`)       | Not installed                | Always-on SHA-pinned Runtime Conditions release `v0.6.3`                       |
-| Metrics             | Stock `top`/`free`/`df` awk  | `coder stat` against `$HOME`                                                   |
-| Browser IDEs        | code-server + JetBrains on   | Off by default; optional code-server / VS Code Web                             |
-| Tooling             | Minimal / research-only      | Terminal-first Mise + agent CLIs + RC CLIs                                     |
-| Ops                 | Unbounded journal/syslog     | journald + logrotate bounds                                                    |
+| Area                | Previous dogfood                | This template                                                                                |
+| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------- |
+| PADE module source  | Git pin into `pade-coder`       | Registry `registry.coder.com/after-certainty/pade/coder` `1.0.0`                             |
+| `rc-pade-bindings`  | Git pin                         | Same proven pin (`c40ba8c…`)                                                                 |
+| Service account     | Hardcoded After-Certainty SA    | Required `workspace_service_account` variable                                                |
+| Public IP           | Always on                       | Off by default (`enable_public_ip`); requires Cloud NAT/egress when private                  |
+| Boot disk size      | Provider/image default          | Parameter default 30 GiB                                                                     |
+| Autostop            | None / ad-hoc                   | Coder template TTL (`coder templates edit --default-ttl`); no guest `shutdown`               |
+| Disk on delete      | Often misunderstood             | Retained across stop/start; **destroyed with workspace deletion**                            |
+| RC handoff          | Always ran Exp015 bundle        | Optional Exp016 published-vocabulary example (`enable_trusted_rc_bindings=false` by default) |
+| Static capabilities | Edit HCL only                   | `pade_broker_capabilities` when RC is off                                                    |
+| RC allowlist        | Easy to drift from HCL          | Parsed from `rc-inputs/allow-capabilities.txt` into the bindings module                      |
+| Projection policy   | `match.kind: source_control`    | `match.kind: rc.source_control` (Exp016)                                                     |
+| Verifier pin        | Older rc-demos + go-rc-profiler | rc-demos `v0.1.0` / `8d1231b…` (no go-rc-profiler)                                           |
+| rc-pade             | Source-built from git commit    | Always-on SHA-pinned GitHub Release `v0.1.0` via dedicated sync unit                         |
+| rc-cli (`rc`)       | Not installed                   | Always-on SHA-pinned Runtime Conditions release `v0.6.3`                                     |
+| Metrics             | Stock `top`/`free`/`df` awk     | `coder stat` against `$HOME`                                                                 |
+| Browser IDEs        | code-server + JetBrains on      | Off by default; optional code-server / VS Code Web                                           |
+| Tooling             | Minimal / research-only         | Terminal-first Mise + agent CLIs + RC CLIs                                                   |
+| Ops                 | Unbounded journal/syslog        | journald + logrotate bounds                                                                  |
 
 ## Suggested cutover
 

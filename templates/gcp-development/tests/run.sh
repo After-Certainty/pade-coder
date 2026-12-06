@@ -22,7 +22,7 @@ active_templates=(scripts/*.tftpl)
 
 printf '== shell script analysis ==\n'
 if command -v shellcheck > /dev/null 2>&1; then
-  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh tests/rc_pade_install.sh; then
+  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh tests/rc_pade_install.sh tests/rc_verify.sh; then
     pass "shellcheck on scripts and tests"
   else
     fail "shellcheck on scripts or tests"
@@ -376,6 +376,13 @@ if bash tests/rc_pade_install.sh; then
   pass "rc-pade install sync regressions"
 else
   fail "rc-pade install sync regressions failed"
+fi
+
+printf '== rc-verify executable regressions ==\n'
+if bash tests/rc_verify.sh; then
+  pass "rc-verify executable regressions (automated; not live acceptance)"
+else
+  fail "rc-verify executable regressions failed"
 fi
 
 if ((failures > 0)); then

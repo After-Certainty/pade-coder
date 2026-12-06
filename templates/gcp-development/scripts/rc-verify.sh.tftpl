@@ -28,7 +28,11 @@ fail_closed_bindings() {
 
 cleanup() {
   local status=$?
-  rm -rf "$SRC_TMP"
+  # go mod download marks module cache files read-only; make them removable.
+  if [[ -d "$SRC_TMP" ]]; then
+    chmod -R u+w "$SRC_TMP" 2>/dev/null || true
+    rm -rf "$SRC_TMP"
+  fi
   if (( status != 0 )); then
     fail_closed_bindings
     rm -f "$VERIFIED_PROFILE" "$LOG_DIR/handoff.ok" "$LOG_DIR/verify.ok"
@@ -36,7 +40,10 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-rm -rf "$SRC_TMP"
+if [[ -d "$SRC_TMP" ]]; then
+  chmod -R u+w "$SRC_TMP" 2>/dev/null || true
+  rm -rf "$SRC_TMP"
+fi
 rm -f "$VERIFIED_PROFILE" "$INPUT_DIR/development-session.yaml" \
   "$LOG_DIR/handoff.ok" "$LOG_DIR/verify.ok"
 fail_closed_bindings
