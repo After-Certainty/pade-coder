@@ -71,6 +71,9 @@ jobs:
           terraform test -verbose
 
       - name: Static checks for GCP development template
+        env:
+          # ubuntu-latest also auto-enables the pinned Mise download via uname.
+          INSTALL_RELEASE_NETWORK: "1"
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck ripgrep

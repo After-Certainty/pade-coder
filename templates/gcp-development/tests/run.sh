@@ -234,6 +234,14 @@ else
   pass "root Exp015 packaging artifacts absent"
 fi
 
+printf '== mise release artifact ==\n'
+if rg -n 'mise-.*-linux-x64\.tar\.gz' scripts/development.sh > /dev/null \
+  && ! rg -n 'mise-[^[:space:]]*-linux-x64"' scripts/development.sh > /dev/null; then
+  pass "development tooling installs compressed mise linux-x64 tar.gz"
+else
+  fail "mise must use the compressed linux-x64.tar.gz artifact under the download bound"
+fi
+
 printf '== install_release smoke ==\n'
 if bash tests/install_release.sh; then
   pass "install_release credential-free smoke"
