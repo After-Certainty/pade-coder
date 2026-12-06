@@ -27,20 +27,6 @@ data "coder_parameter" "boot_disk_size" {
   }
 }
 
-data "coder_parameter" "auto_stop_hours" {
-  name         = "auto_stop_hours"
-  display_name = "Auto-stop (hours)"
-  description  = "Schedule a GCE shutdown after this many hours. 0 disables. The persistent boot disk is kept; start the workspace again to resume."
-  type         = "number"
-  default      = "8"
-  mutable      = true
-
-  validation {
-    min = 0
-    max = 168
-  }
-}
-
 data "coder_parameter" "enable_docker" {
   name         = "enable_docker"
   display_name = "Docker and Compose"

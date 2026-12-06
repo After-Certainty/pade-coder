@@ -22,21 +22,6 @@ resource "coder_script" "development" {
   ])
 }
 
-resource "coder_script" "auto_stop" {
-  count              = data.coder_workspace.me.start_count
-  agent_id           = coder_agent.main.id
-  display_name       = "Schedule automatic shutdown"
-  run_on_start       = true
-  start_blocks_login = false
-  timeout            = 60
-  script = join("\n", [
-    local.user_script_header,
-    templatefile("${path.module}/scripts/auto-stop.sh.tftpl", {
-      auto_stop_hours = data.coder_parameter.auto_stop_hours.value
-    }),
-  ])
-}
-
 module "code_server" {
   count           = data.coder_parameter.browser_ide.value == "code-server" ? data.coder_workspace.me.start_count : 0
   source          = "registry.coder.com/coder/code-server/coder"

@@ -14,10 +14,15 @@ download_file() (
 install_release() (
   set -euo pipefail
   local destination="$1" executable="$2" url="$3" sha256="$4" format="$5" limit_mib="$6"
-  local stage="$destination.partial" release_lock
+  local stage="$destination.partial"
+  if [[ ! "$sha256" =~ ^[a-f0-9]{64}$ ]]; then
+    printf 'install_release: sha256 must be 64 lowercase hex characters, got %s\n' "$sha256" >&2
+    return 1
+  fi
   mkdir -p "$(dirname "$destination")"
-  exec {release_lock}> "$destination.lock"
-  flock "$release_lock"
+  # Fixed FD keeps this portable across Bash 3.2 (local macOS) and Bash 5 (Debian).
+  exec 9> "$destination.lock"
+  flock 9
   # Recover scratch space after an interrupted boot, even if the install exists.
   rm -rf "$stage"
   if [[ -x "$destination/$executable" && -f "$destination/.artifact-sha256" ]] \
@@ -28,7 +33,11 @@ install_release() (
   mkdir -p "$stage/payload"
   trap 'rm -rf "$stage"' EXIT
   download_file "$url" "$stage/artifact" "$limit_mib"
-  printf '%s  %s\n' "$sha256" "$stage/artifact" | sha256sum --check
+  # Explicit failure path: Bash 3.2 + EXIT traps can mask pipeline set -e status.
+  if ! printf '%s  %s\n' "$sha256" "$stage/artifact" | sha256sum --check --status; then
+    printf 'install_release: checksum mismatch for %s\n' "$url" >&2
+    return 1
+  fi
   if [[ "$format" == binary ]]; then
     install -m 0755 "$stage/artifact" "$stage/payload/$executable"
   else
@@ -37,5 +46,6 @@ install_release() (
   test -x "$stage/payload/$executable"
   printf '%s\n' "$sha256" > "$stage/payload/.artifact-sha256"
   rm -rf "$destination"
-  mv -T "$stage/payload" "$destination"
+  # Avoid GNU-only mv -T; destination was removed above.
+  mv "$stage/payload" "$destination"
 )

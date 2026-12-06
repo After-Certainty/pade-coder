@@ -24,14 +24,15 @@ After startup scripts finish:
 - [ ] Interactive Bash has Mise on `PATH` (`type node`, `type python`)
 - [ ] Cursor and Codex CLIs accept interactive login (no embedded credentials)
 
-## Coder access
+## Coder access and egress
 
 - [ ] Coder SSH session connects (`coder ssh <workspace>`)
 - [ ] `coder config-ssh` works with a local OpenSSH client / cmux / tmux
 - [ ] Agent metadata shows CPU, memory, and workspace disk via `coder stat`
 - [ ] Browser IDE absent when `browser_ide=none`
 - [ ] Selected browser IDE app appears when enabled
-- [ ] With `enable_public_ip=false`, workspace still reachable via Coder tunnel
+- [ ] With `enable_public_ip=false`, workspace still reachable via Coder tunnel **and** the VM can reach apt/GitHub/broker via Cloud NAT (or equivalent egress)
+- [ ] Template default TTL configured via Coder (`coder templates edit … --default-ttl`); guest `shutdown` is not used
 
 ## GCE identity
 
@@ -57,23 +58,23 @@ With RC off and empty capabilities:
 
 ## PADE — trusted RC mode
 
-With `enable_trusted_rc_bindings=true` and operator-owned `rc-inputs/`:
+With `enable_trusted_rc_bindings=true` and operator-owned `rc-inputs/` (including
+`allow-capabilities.txt` as the binding allowlist source):
 
 - [ ] Signed handoff verifies → `verified-profile.yaml`
 - [ ] Pinned `rc-pade` installs
 - [ ] Bindings file is non-empty for allowlisted capabilities after bind
+- [ ] Changing `allow-capabilities.txt` changes the capabilities passed into `rc-pade-bindings`
 - [ ] Authorized capability (for example `github.repo.read`) works as broker policy allows
 - [ ] Denied capability (for example write when broker returns 403) fails closed
 - [ ] If verify/install fails, bindings remain empty and login still works for general tooling
 
 ## Restart and disk
 
-- [ ] Stop workspace; GCE instance gone; boot disk retained
-- [ ] Start again; same disk content under `$HOME` (tool caches, repos)
+- [ ] Coder stop (or TTL autostop): GCE instance gone; boot disk retained; Coder reports Stopped
+- [ ] Start again: same disk content under `$HOME` (tool caches, repos); normal start flow
 - [ ] Dev (and RC, when enabled) installers skip re-download when artifact SHA matches
-- [ ] Auto-stop with `auto_stop_hours>0` schedules shutdown; after halt, disk still present
-- [ ] `auto_stop_hours=0` leaves no pending shutdown (`sudo shutdown -c` is a no-op)
-- [ ] Documented: deleting the workspace does not delete the persistent disk
+- [ ] Workspace **deletion** destroys `google_compute_disk.root` (data loss unless separately exported)
 
 ## Logging / ops / consumption
 

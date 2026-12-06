@@ -19,49 +19,66 @@ operator decision.
 
 ## Layout
 
-| Path                                       | Ownership                                                        |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| [`main.tf`](main.tf)                       | Providers, region, GCE disk/instance, template variables         |
-| [`parameters.tf`](parameters.tf)           | Workspace parameters (machine, disk, auto-stop, Docker, IDE)     |
-| [`agent.tf`](agent.tf)                     | Coder agent auth and resource metrics                            |
-| [`development.tf`](development.tf)         | Dev-tool install script, auto-stop script, optional browser IDEs |
-| [`pade.tf`](pade.tf)                       | Published PADE module and optional trusted RC path               |
-| [`scripts/`](scripts/)                     | Startup, ops, releases, Mise lock, RC templates                  |
-| [`rc-inputs/`](rc-inputs/)                 | Example operator trust/policy/handoff for optional RC            |
-| [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | Fresh-workspace acceptance checklist                             |
-| [`docs/MIGRATION.md`](docs/MIGRATION.md)   | Migration from the external `gcp-pade` dogfood                   |
-| [`tests/`](tests/)                         | Static regression checks                                         |
+| Path                                       | Ownership                                                       |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| [`main.tf`](main.tf)                       | Providers, region, GCE disk/instance, template variables        |
+| [`parameters.tf`](parameters.tf)           | Workspace parameters (machine, disk, Docker, IDE)               |
+| [`agent.tf`](agent.tf)                     | Coder agent auth and resource metrics                           |
+| [`development.tf`](development.tf)         | Dev-tool install script and optional browser IDEs               |
+| [`pade.tf`](pade.tf)                       | Published PADE module and optional trusted RC path              |
+| [`scripts/`](scripts/)                     | Startup, ops, releases, Mise lock, RC templates                 |
+| [`rc-inputs/`](rc-inputs/)                 | Example operator trust/policy/handoff/allowlist for optional RC |
+| [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) | Fresh-workspace acceptance checklist                            |
+| [`docs/MIGRATION.md`](docs/MIGRATION.md)   | Migration from the external `gcp-pade` dogfood                  |
+| [`tests/`](tests/)                         | Static regressions and credential-free installer checks         |
 
 ## Prerequisites
 
 - Coder deployment that can provision GCE via the Google provider
 - GCP project with Compute Engine and a workspace service account authorized by your PADE broker
 - HTTPS PADE broker endpoint (do not change production broker config from this template)
-- Outbound network from the VM for package mirrors, GitHub releases, and the broker
+- **Outbound egress from the workspace VPC/subnet** to:
+  - the Coder deployment access URL (agent dial-out)
+  - package mirrors (Debian / optional Docker)
+  - release hosts used by installers (`github.com`, `go.dev`, `downloads.cursor.com`, Mise CDNs)
+  - the PADE broker
+
+With `enable_public_ip=false` (the default), the Coder SSH tunnel does **not**
+provide VM egress. Place the instance on a subnet that already has Cloud NAT
+(or equivalent egress) in the selected region, or set `enable_public_ip=true`
+when that is acceptable for your environment.
+
+Example Cloud NAT check (operator-owned network):
+
+```bash
+gcloud compute routers nats list --router=ROUTER --region=REGION --project=PROJECT
+```
+
+The NAT must cover the subnet used by the `default` network interface in this
+template (or change the template network to one that already has egress).
 
 ## Template variables
 
 Set when the template is configured (not per workspace):
 
-| Variable                     | Required | Default | Notes                                                 |
-| ---------------------------- | -------- | ------- | ----------------------------------------------------- |
-| `project_id`                 | yes      | —       | GCP project                                           |
-| `workspace_service_account`  | yes      | —       | GCE SA email (`…@….iam.gserviceaccount.com`)          |
-| `pade_broker_endpoint`       | yes      | —       | HTTPS broker URL                                      |
-| `pade_broker_capabilities`   | no       | `[]`    | Static capabilities when RC is off                    |
-| `enable_trusted_rc_bindings` | no       | `false` | Optional signed-handoff → `rc-pade bind` path         |
-| `enable_public_ip`           | no       | `false` | Ephemeral public IP; leave off for tunnel-only access |
+| Variable                     | Required | Default | Notes                                                                |
+| ---------------------------- | -------- | ------- | -------------------------------------------------------------------- |
+| `project_id`                 | yes      | —       | GCP project                                                          |
+| `workspace_service_account`  | yes      | —       | GCE SA email (`…@….iam.gserviceaccount.com`)                         |
+| `pade_broker_endpoint`       | yes      | —       | HTTPS broker URL                                                     |
+| `pade_broker_capabilities`   | no       | `[]`    | Static capabilities when RC is off                                   |
+| `enable_trusted_rc_bindings` | no       | `false` | Optional signed-handoff → `rc-pade bind` path                        |
+| `enable_public_ip`           | no       | `false` | Ephemeral public IP; leave off when private + Cloud NAT is available |
 
 ## Workspace parameters
 
-| Parameter         | Default         | Notes                                                |
-| ----------------- | --------------- | ---------------------------------------------------- |
-| Region (module)   | `us-central1-a` | Via `coder/gcp-region`                               |
-| `machine_type`    | `e2-medium`     | Mutable                                              |
-| `boot_disk_size`  | `30` GiB        | Mutable; monotonic increase only                     |
-| `auto_stop_hours` | `8`             | `0` disables; schedules host shutdown; disk persists |
-| `enable_docker`   | `false`         | Immutable after create                               |
-| `browser_ide`     | `none`          | `none` / `code-server` / `vscode-web`                |
+| Parameter        | Default         | Notes                                 |
+| ---------------- | --------------- | ------------------------------------- |
+| Region (module)  | `us-central1-a` | Via `coder/gcp-region`                |
+| `machine_type`   | `e2-medium`     | Mutable                               |
+| `boot_disk_size` | `30` GiB        | Mutable; monotonic increase only      |
+| `enable_docker`  | `false`         | Immutable after create                |
+| `browser_ide`    | `none`          | `none` / `code-server` / `vscode-web` |
 
 ## Development tooling
 
@@ -96,11 +113,26 @@ interactively for `gh`, Codex, and Cursor Agent as needed.
 - rsyslog: daily rotation, `maxsize 50M`, three rotations, immediate compression; hourly size check via timer override
 - Startup uses `set -euo pipefail` (no shell tracing)
 - Release installs are flock-guarded, SHA-checked, and clear partial scratch dirs
-- Auto-stop cancels any prior `shutdown` schedule, then optionally schedules a new one
 
-When an operator later publishes this template, they may also set Coder template
-default TTL (for example `coder templates edit … --default-ttl 8h`) as a
-complementary schedule control.
+### Autostop (Coder-managed)
+
+This template does **not** schedule guest `shutdown`. Guest poweroff is not a
+Coder stop build: the control plane can still report Started with a
+disconnected agent, and a later start is not guaranteed to follow the normal
+workspace start flow.
+
+Configure autostop with Coder template settings when publishing:
+
+```bash
+# Recommended default: stop after 8h (activity bump policy is deployment-specific)
+coder templates edit TEMPLATE --default-ttl 8h
+
+# Disable template default TTL
+coder templates edit TEMPLATE --default-ttl 0h
+```
+
+Users can still override workspace TTL when the template policy allows it.
+Verify stop/start state and disk retention in live acceptance.
 
 ## PADE installation (Registry)
 
@@ -131,9 +163,13 @@ source = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pad
 | Static          | RC off + non-empty `pade_broker_capabilities`          | Module writes static broker-only bindings           |
 | Trusted RC      | `enable_trusted_rc_bindings=true`                      | Dynamic empty map → verify → rc-pade install → bind |
 
-When RC is enabled, replace [`rc-inputs/`](rc-inputs/) trust, policy, allowlist,
-and handoff material for your domain. The bundled files are an example shape
-only; they are not required for ordinary development.
+When RC is enabled, replace [`rc-inputs/`](rc-inputs/) trust, policy,
+[`allow-capabilities.txt`](rc-inputs/allow-capabilities.txt), and handoff
+material for your domain. That allowlist file is the single source parsed into
+`module.rc_pade_bindings.allow_capabilities` (comma-separated names). Empty or
+malformed allowlists fail Terraform checks when RC is enabled. The bundled
+files are an example shape only; they are not required for ordinary
+development.
 
 Preserved RC behavior: GCE workload identity, signed-handoff verification,
 operator-owned projection policy and capability allowlist, pinned verifier
@@ -142,12 +178,12 @@ only for the installer).
 
 ## Lifecycle
 
-1. Create workspace → persistent `pd-ssd` boot disk from Debian 12
-2. Start → GCE instance attaches disk; root startup configures packages/logging/Mise; agent runs
-3. User scripts install tools, schedule auto-stop, and optionally run PADE/RC independently
-4. Stop or auto-stop → instance halts; disk retained (`auto_delete = false`)
+1. Create workspace → Terraform creates `google_compute_disk.root` and, on start, a GCE instance from Debian 12
+2. Start → instance attaches the disk; root startup configures packages/logging/Mise; agent runs
+3. User scripts install tools and optionally run PADE/RC independently of each other
+4. Coder stop / TTL autostop → instance is destroyed via Terraform; **the same `google_compute_disk.root` is retained across ordinary stop/start** (`boot_disk.auto_delete = false` only protects the disk when the instance goes away)
 5. Start again → new instance, same disk, restart-safe installers skip matching artifacts
-6. Delete workspace → Coder removes the instance resource association; **the boot disk is not deleted**. Operators must reclaim orphan disks in GCP.
+6. Delete workspace → Terraform destroys `google_compute_disk.root` with the workspace. **Workspace deletion deletes the boot disk and its data.** Do not delete a workspace expecting home-directory contents to survive unless you have a separately implemented and tested retention or export policy.
 
 ## Remote access
 
@@ -171,12 +207,13 @@ only for the installer).
 Defaults target a light research VM:
 
 - Machine: `e2-medium` (2 vCPU / 4 GiB)
-- Disk: 30 GiB `pd-ssd`, retained across stops
-- Auto-stop after 8 hours unless disabled
-- No public IP by default
+- Disk: 30 GiB `pd-ssd`, retained across **stops** (not across workspace deletion)
+- Recommended Coder template TTL: 8h (configured at publish time)
+- No public IP by default (requires Cloud NAT or equivalent egress)
 - Optional Docker and browser IDEs add image pulls and CPU/memory load
 
-Stopped workspaces still incur persistent disk charges until the disk is deleted.
+Stopped workspaces still incur persistent disk charges until the workspace
+(and therefore the disk) is deleted.
 
 ## Verification (local / CI)
 
@@ -187,8 +224,9 @@ terraform validate
 ./tests/run.sh
 ```
 
-Automated checks cover formatting, initialization, validation, and static
-regressions. Live GCE/broker acceptance is manual; see
+Automated checks cover formatting, initialization, validation, static
+regressions, SHA-256 pin shape, and credential-free `install_release` behavior.
+Live GCE/broker acceptance is manual; see
 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md).
 
 Do not publish, activate, provision GCP resources, modify broker authorization,

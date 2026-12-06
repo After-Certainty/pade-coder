@@ -29,7 +29,7 @@ codex_version=0.174.0
 codex_dir="$releases/codex-$codex_version"
 install_release "$codex_dir" bin/codex \
   "https://github.com/openai/codex/releases/download/rust-v$codex_version/codex-package-x86_64-unknown-linux-musl.tar.gz" \
-  c354d08714521549f1b7f68de00c1eceab1672ef621e803ba056a7a51013 0 220
+  c354d08714521549f1b7f68de00c1eceab1672ef621f421e803ba056a7a51013 0 220
 ln -sfn "$codex_dir/bin/codex" "$bin_dir/codex"
 
 cursor_version=2026.12.04-3564be9

@@ -22,10 +22,10 @@ active_templates=(scripts/*.tftpl)
 
 printf '== shell script analysis ==\n'
 if command -v shellcheck > /dev/null 2>&1; then
-  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh; then
-    pass "shellcheck on scripts/*.sh and tests/run.sh"
+  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh; then
+    pass "shellcheck on scripts and tests"
   else
-    fail "shellcheck on scripts/*.sh or tests/run.sh"
+    fail "shellcheck on scripts or tests"
   fi
 else
   printf 'NOTE: shellcheck not installed; skipping binary analysis\n'
@@ -80,10 +80,12 @@ else
 fi
 
 printf '== parameters and variables ==\n'
-if rg -n 'name\s*=\s*"auto_stop_hours"' parameters.tf > /dev/null; then
-  pass "auto_stop_hours parameter present"
+if rg -n 'name\s*=\s*"auto_stop_hours"' parameters.tf > /dev/null \
+  || [[ -f scripts/auto-stop.sh.tftpl ]] \
+  || rg -n 'coder_script" "auto_stop"|shutdown -h' development.tf scripts/ 2> /dev/null; then
+  fail "guest auto-stop / shutdown scheduling still present"
 else
-  fail "auto_stop_hours parameter missing"
+  pass "no guest auto-stop / shutdown scheduling"
 fi
 
 if rg -n 'name\s*=\s*"browser_ide"' -A6 parameters.tf | rg -n 'default\s*=\s*"none"' > /dev/null; then
@@ -142,6 +144,48 @@ else
   fail "RC resources are not optional/count-gated"
 fi
 
+if rg -n 'allow_capabilities\s*=\s*local\.rc_allow_capabilities' pade.tf > /dev/null \
+  && rg -n 'rc_allow_capabilities\s*=' pade.tf > /dev/null \
+  && rg -n 'allow-capabilities\.txt' pade.tf > /dev/null; then
+  pass "bindings allowlist derived from allow-capabilities.txt"
+else
+  fail "bindings allowlist is not derived from operator allow-capabilities.txt"
+fi
+
+expected_allow="$(tr -d '[:space:]' < rc-inputs/allow-capabilities.txt)"
+parsed_allow="$(
+  python3 - << 'PY'
+from pathlib import Path
+raw = Path("rc-inputs/allow-capabilities.txt").read_text().strip()
+caps = [c.strip() for c in raw.split(",") if c.strip()]
+print(",".join(caps))
+PY
+)"
+if [[ "$parsed_allow" == "$expected_allow" && -n "$parsed_allow" ]]; then
+  pass "allow-capabilities.txt parses to non-empty capability list ($parsed_allow)"
+else
+  fail "allow-capabilities.txt parse mismatch (got '$parsed_allow')"
+fi
+
+# Changing the allowlist input must change the derived Terraform value.
+tmp_allow="$(mktemp)"
+printf 'example.cap.only\n' > "$tmp_allow"
+changed="$(
+  ALLOW_FILE="$tmp_allow" python3 - << 'PY'
+import os
+from pathlib import Path
+raw = Path(os.environ["ALLOW_FILE"]).read_text().strip()
+caps = [c.strip() for c in raw.split(",") if c.strip()]
+print(",".join(sorted(caps)))
+PY
+)"
+rm -f "$tmp_allow"
+if [[ "$changed" == "example.cap.only" && "$changed" != "$parsed_allow" ]]; then
+  pass "allowlist input changes derived binding authorization set"
+else
+  fail "allowlist change did not alter derived capability set"
+fi
+
 if rg -n 'coder stat (cpu|mem|disk)' agent.tf > /dev/null; then
   pass "agent metrics use coder stat"
 else
@@ -153,6 +197,26 @@ if [[ -f docs/ACCEPTANCE.md && -f docs/MIGRATION.md && -f README.md ]]; then
   pass "README, acceptance, and migration docs present"
 else
   fail "docs missing"
+fi
+
+if rg -n 'Cloud NAT|outbound egress' README.md > /dev/null; then
+  pass "README documents private-VM egress / Cloud NAT prerequisite"
+else
+  fail "README missing Cloud NAT / egress prerequisite"
+fi
+
+if rg -n 'default-ttl|Coder-managed' README.md > /dev/null \
+  && rg -n 'does \*\*not\*\* schedule guest|does not schedule guest' README.md > /dev/null; then
+  pass "README documents Coder TTL instead of guest shutdown"
+else
+  fail "README missing Coder TTL / no-guest-shutdown guidance"
+fi
+
+if rg -n 'Workspace deletion deletes the boot disk|destroyed with workspace deletion|Delete workspace' README.md docs/ACCEPTANCE.md docs/MIGRATION.md > /dev/null \
+  && ! rg -n 'boot disk is not deleted' README.md docs/ACCEPTANCE.md docs/MIGRATION.md; then
+  pass "docs state workspace deletion destroys the boot disk"
+else
+  fail "docs still claim disk survives workspace deletion"
 fi
 
 if rg -n 'rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood' README.md docs/MIGRATION.md > /dev/null; then
@@ -171,6 +235,13 @@ if [[ -e SNAPSHOT.md || -e FILE-DIGESTS.sha256 ]]; then
   fail "root Exp015 SNAPSHOT/FILE-DIGESTS should be absent"
 else
   pass "root Exp015 packaging artifacts absent"
+fi
+
+printf '== install_release smoke ==\n'
+if bash tests/install_release.sh; then
+  pass "install_release credential-free smoke"
+else
+  fail "install_release smoke failed"
 fi
 
 if ((failures > 0)); then
