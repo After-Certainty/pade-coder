@@ -53,7 +53,7 @@ variable "pade_broker_capabilities" {
 }
 
 variable "enable_trusted_rc_bindings" {
-  description = "When true, install PADE in dynamic mode and run the optional trusted RC handoff verify → rc-pade bind path. When false, general-purpose development does not require RC inputs."
+  description = "When true, run the optional trusted RC signed-handoff verify → bind path. rc-cli and rc-pade are always installed for general development; this flag only enables the Experiment 015 handoff/bind scripts."
   type        = bool
   default     = false
 }

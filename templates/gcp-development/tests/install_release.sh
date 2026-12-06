@@ -66,6 +66,21 @@ assert_under_download_limit() {
   printf 'PASS: %s Content-Length %s < %sMiB\n' "$label" "$bytes" "$limit_mib"
 }
 
+assert_linux_or_elf() {
+  local label="$1" bin="$2" version_needle="$3"
+  if [[ "$(uname -s)" == Linux ]]; then
+    out="$("$bin" --version 2>&1 || true)"
+    case "$out" in
+      *"$version_needle"*) ;;
+      *) fail "$label: version output missing $version_needle: $out" ;;
+    esac
+    pass "$label installs and reports $version_needle"
+  else
+    file "$bin" | rg -q 'ELF 64-bit' || fail "$label: expected linux amd64 ELF binary"
+    pass "$label installs with expected linux-amd64 layout"
+  fi
+}
+
 printf '== sha256 pin shape ==\n'
 pin_count=0
 while IFS= read -r pin; do
@@ -76,9 +91,10 @@ done < <(
   {
     rg -o --no-filename '[a-f0-9]{40,}' "$root/scripts/development.sh" || true
     rg -o --no-filename 'rc_go_sha256\s*=\s*"([a-f0-9]+)"' -r '$1' "$root/pade.tf" || true
+    rg -o --no-filename 'rc_pade_sha256\s*=\s*"([a-f0-9]+)"' -r '$1' "$root/pade.tf" || true
   } | sort -u
 )
-((pin_count >= 4)) || fail "expected mise/codex/cursor/go digests, found $pin_count"
+((pin_count >= 6)) || fail "expected mise/codex/cursor/rc-cli/rc-pade/go digests, found $pin_count"
 pass "literal release digests are 64 lowercase hex ($pin_count unique)"
 
 printf '== mise uses compressed linux-x64 tar.gz ==\n'
@@ -87,6 +103,15 @@ if rg -n 'mise-.*-linux-x64\.tar\.gz' "$root/scripts/development.sh" > /dev/null
   pass "development.sh pins mise-*-linux-x64.tar.gz"
 else
   fail "development.sh must install the compressed mise linux-x64 tar.gz (not the bare binary)"
+fi
+
+printf '== rc release pins ==\n'
+if rg -n 'rc-cli_.*_linux_amd64\.tar\.gz' "$root/scripts/development.sh" > /dev/null \
+  && rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' "$root/scripts/rc-install.sh.tftpl" > /dev/null \
+  && ! rg -n 'rc-pade-.*-linux-amd64\.tar\.gz' "$root/scripts/development.sh" > /dev/null; then
+  pass "rc-cli pinned in development.sh; rc-pade pinned solely in rc-install sync unit"
+else
+  fail "rc-cli/rc-pade release pin placement incorrect"
 fi
 
 printf '== install_release rejects malformed digests ==\n'
@@ -128,20 +153,22 @@ install_release "$arch_dest" bin/tool "file://$tmpdir/tool.tgz" "$arch_sha" 1 1
 [[ -x "$arch_dest/bin/tool" ]] || fail "archive executable missing after strip-components=1"
 pass "archive strip-components layout"
 
-# Linux CI always exercises the real pinned Mise artifact (credential-free HTTPS).
+# Linux CI always exercises the real pinned artifacts (credential-free HTTPS).
 # Elsewhere keep opt-in via INSTALL_RELEASE_NETWORK=1.
 run_network=0
 if [[ "${INSTALL_RELEASE_NETWORK:-0}" == 1 ]] || [[ "$(uname -s)" == Linux ]]; then
   run_network=1
 fi
 
+mise_version=v2026.11.15
+codex_version=0.174.0
+cursor_version=2026.12.04-3564be9
+rc_cli_version=0.6.3
+rc_pade_version=v0.1.0
+go_version="$(rg -o --no-filename 'rc_go_version\s*=\s*"([^"]+)"' -r '$1' "$root/pade.tf")"
+
 printf '== pinned release sizes vs download limits ==\n'
 if ((run_network)); then
-  mise_version=v2026.11.15
-  codex_version=0.174.0
-  cursor_version=2026.12.04-3564be9
-  go_version="$(rg -o --no-filename 'rc_go_version\s*=\s*"([^"]+)"' -r '$1' "$root/pade.tf")"
-
   assert_under_download_limit mise \
     "https://github.com/jdx/mise/releases/download/$mise_version/mise-$mise_version-linux-x64.tar.gz" \
     100
@@ -154,13 +181,18 @@ if ((run_network)); then
   assert_under_download_limit go \
     "https://go.dev/dl/go${go_version}.linux-amd64.tar.gz" \
     100
+  assert_under_download_limit rc-cli \
+    "https://github.com/runtimeconditions/rc-cli/releases/download/v$rc_cli_version/rc-cli_${rc_cli_version}_linux_amd64.tar.gz" \
+    32
+  assert_under_download_limit rc-pade \
+    "https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz" \
+    32
 else
   printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 (or run on Linux) to check pinned artifact sizes\n'
 fi
 
 printf '== pinned mise artifact ==\n'
 if ((run_network)); then
-  mise_version=v2026.11.15
   mise_sha=5f70c8b281b4b1d1a4e69c4e80ae9f41c3fe80c5adaf7078ea11411a43e2dd5d
   mise_dest="$tmpdir/mise-$mise_version"
   install_release "$mise_dest" bin/mise \
@@ -168,16 +200,44 @@ if ((run_network)); then
     "$mise_sha" 1 100
   [[ -x "$mise_dest/bin/mise" ]] || fail "mise binary missing after tar.gz install"
   [[ "$(cat "$mise_dest/.artifact-sha256")" == "$mise_sha" ]] || fail "mise artifact digest marker mismatch"
-  # The pinned artifact is linux-x64; execute it on Linux CI, otherwise only verify layout.
-  if [[ "$(uname -s)" == Linux ]]; then
-    "$mise_dest/bin/mise" --version > /dev/null
-    pass "pinned mise tar.gz installs and runs"
-  else
-    file "$mise_dest/bin/mise" | rg -q 'ELF 64-bit' || fail "expected linux-x64 ELF mise binary"
-    pass "pinned mise tar.gz installs with expected linux-x64 layout"
-  fi
+  assert_linux_or_elf mise "$mise_dest/bin/mise" "2026.11.15"
 else
   printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 (or run on Linux) to exercise the pinned mise download\n'
+fi
+
+printf '== pinned rc-cli and rc-pade artifacts ==\n'
+if ((run_network)); then
+  rc_cli_sha=87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1
+  rc_cli_dest="$tmpdir/rc-cli-$rc_cli_version"
+  install_release "$rc_cli_dest" bin/rc \
+    "https://github.com/runtimeconditions/rc-cli/releases/download/v$rc_cli_version/rc-cli_${rc_cli_version}_linux_amd64.tar.gz" \
+    "$rc_cli_sha" 0 32
+  [[ -x "$rc_cli_dest/bin/rc" ]] || fail "rc binary missing after tar.gz install"
+  [[ "$(cat "$rc_cli_dest/.artifact-sha256")" == "$rc_cli_sha" ]] || fail "rc-cli digest marker mismatch"
+  marker="$rc_cli_dest/.installed-once"
+  printf 'once\n' > "$marker"
+  install_release "$rc_cli_dest" bin/rc \
+    "https://github.com/runtimeconditions/rc-cli/releases/download/v$rc_cli_version/rc-cli_${rc_cli_version}_linux_amd64.tar.gz" \
+    "$rc_cli_sha" 0 32
+  [[ -f "$marker" ]] || fail "rc-cli repeat install rebuilt destination unexpectedly"
+  assert_linux_or_elf rc-cli "$rc_cli_dest/bin/rc" "v$rc_cli_version"
+
+  rc_pade_sha=ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b
+  rc_pade_dest="$tmpdir/rc-pade-$rc_pade_version"
+  install_release "$rc_pade_dest" rc-pade \
+    "https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz" \
+    "$rc_pade_sha" 0 32
+  [[ -x "$rc_pade_dest/rc-pade" ]] || fail "rc-pade binary missing after tar.gz install"
+  [[ "$(cat "$rc_pade_dest/.artifact-sha256")" == "$rc_pade_sha" ]] || fail "rc-pade digest marker mismatch"
+  marker="$rc_pade_dest/.installed-once"
+  printf 'once\n' > "$marker"
+  install_release "$rc_pade_dest" rc-pade \
+    "https://github.com/After-Certainty/rc-pade/releases/download/$rc_pade_version/rc-pade-$rc_pade_version-linux-amd64.tar.gz" \
+    "$rc_pade_sha" 0 32
+  [[ -f "$marker" ]] || fail "rc-pade repeat install rebuilt destination unexpectedly"
+  assert_linux_or_elf rc-pade "$rc_pade_dest/rc-pade" "$rc_pade_version"
+else
+  printf 'NOTE: set INSTALL_RELEASE_NETWORK=1 (or run on Linux) to exercise pinned rc-cli/rc-pade downloads\n'
 fi
 
 printf '\ninstall_release smoke tests passed.\n'

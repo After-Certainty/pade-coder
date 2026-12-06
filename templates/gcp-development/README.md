@@ -88,21 +88,26 @@ Installed at start (non-blocking for login):
 | ----------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
 | git, gh, jq, ripgrep, fd, tmux, build-essential | apt                                           | Debian packages                              |
 | curl, unzip, xz-utils, pkg-config               | apt                                           | Debian packages                              |
-| Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15`                                |
+| Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15` (self-update disabled)         |
 | Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                 | see [`scripts/mise.toml`](scripts/mise.toml) |
 | Go                                              | Shared SHA-pinned tarball                     | `1.26.10`                                    |
 | Codex CLI                                       | SHA-pinned release                            | `0.174.0`                                    |
 | Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
+| rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
+| rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
 | Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
 | code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
 | VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
 
 Registry modules are used for region, published PADE, and optional browser IDEs.
-Mise, language runtimes, Codex, Cursor Agent, and host Docker stay on custom
-checksummed/idempotent installers after reviewing Registry alternatives
-(`droopy4096/mise-install`, `coder-labs/codex`, `coder-labs/cursor-cli`) for
-pinning and credential-boundary fit. Project-level Mise config under `/etc/mise`
-is respected; RC Go is not managed by Mise.
+Mise, language runtimes, Codex, Cursor Agent, `rc`, `rc-pade`, and host Docker
+stay on custom checksummed/idempotent installers after reviewing Registry
+alternatives (`droopy4096/mise-install`, `coder-labs/codex`,
+`coder-labs/cursor-cli`) for pinning and credential-boundary fit. Project-level
+Mise config under `/etc/mise` is respected; RC Go is not managed by Mise.
+`rc` and `rc-pade` are always installed for general development; they are not
+gated behind trusted RC bindings. `rc profile validate` is not signed-handoff
+verification and is not treated as equivalent to the Exp015 verifier.
 
 Personal tokens and provider credentials are not embedded. Authenticate
 interactively for `gh`, Codex, and Cursor Agent as needed.
@@ -157,11 +162,11 @@ source = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pad
 
 ### Binding modes
 
-| Mode            | Configuration                                          | Behavior                                            |
-| --------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| General-purpose | `enable_trusted_rc_bindings=false`, empty capabilities | PADE installs with empty bindings; no RC scripts    |
-| Static          | RC off + non-empty `pade_broker_capabilities`          | Module writes static broker-only bindings           |
-| Trusted RC      | `enable_trusted_rc_bindings=true`                      | Dynamic empty map → verify → rc-pade install → bind |
+| Mode            | Configuration                                          | Behavior                                                   |
+| --------------- | ------------------------------------------------------ | ---------------------------------------------------------- |
+| General-purpose | `enable_trusted_rc_bindings=false`, empty capabilities | PADE empty bindings; `rc` / `rc-pade` CLIs still installed |
+| Static          | RC off + non-empty `pade_broker_capabilities`          | Module writes static broker-only bindings                  |
+| Trusted RC      | `enable_trusted_rc_bindings=true`                      | Dynamic empty map → verify → bind (waits on rc-pade sync)  |
 
 When RC is enabled, replace [`rc-inputs/`](rc-inputs/) trust, policy,
 [`allow-capabilities.txt`](rc-inputs/allow-capabilities.txt), and handoff
@@ -174,8 +179,9 @@ ordinary development.
 
 Preserved RC behavior: GCE workload identity, signed-handoff verification,
 operator-owned projection policy and capability allowlist, pinned verifier
-toolchain, fail-closed bindings, Exp015 sync ordering (`coder exp sync start`
-only for the installer).
+toolchain (still source-built from `rc-demos` / `go-rc-profiler`), fail-closed
+bindings, Exp015 sync ordering (`after-certainty-rc-pade-install` is the sole
+always-on checksum-pinned rc-pade installer that bindings wait on).
 
 ## Lifecycle
 

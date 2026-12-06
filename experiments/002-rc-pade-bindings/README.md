@@ -57,7 +57,13 @@ without:
 | Live runbook + checkpoints | https://github.com/After-Certainty/rc-pade/tree/main/experiments/015-pade-coder-rc-pade-bind-dogfood |
 | Retained Coder template | `rc-pade` `experiments/015-pade-coder-rc-pade-bind-dogfood/template-exp015_rc_pade_bind_v2/` |
 | Helper module under test | [`modules/rc-pade-bindings`](../../modules/rc-pade-bindings/) @ `c40ba8c49c987f7b2ea9c1e42eb40fd6c36630a5` |
-| rc-pade bind pin | `43226ef96ae09419b6253a6eb364fd44a0ac1305` |
+| rc-pade bind pin (Exp015 live) | git commit `43226ef96ae09419b6253a6eb364fd44a0ac1305` |
+| rc-pade maintained template pin | GitHub Release `v0.1.0` (SHA-pinned linux-amd64 tar.gz in `templates/gcp-development`) |
+
+The historical Exp015 dogfood source-built that commit. The maintained GCP
+development template now installs the published `v0.1.0` release binary for
+everyday use; do not treat Profile validation (`rc`) as signed-handoff
+verification.
 
 Do not copy rc-pade provenance YAML into this repository.
 
