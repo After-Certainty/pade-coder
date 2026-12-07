@@ -25,7 +25,7 @@ example trusted-RC path reuses
 [`rc-pade` Experiment 016](https://github.com/After-Certainty/rc-pade/tree/main/experiments/016-published-toolchain-handoff)
 published-vocabulary producer evidence; see
 [Experiment 003](experiments/003-published-toolchain-integration/README.md)
-(initial checkpoint; live lifecycle deferred).
+(complete as of the 2026-12-07 final live acceptance harness).
 
 The original module dogfood remains the historical Experiment 001 result:
 GCE identity, Linux amd64, PADE v0.3.0, and broker-authorized
@@ -264,12 +264,11 @@ authorization boundaries.
 [Experiment 003](experiments/003-published-toolchain-integration/README.md)
 composes independently released RC / rc-pade / PADE tooling on the maintained
 GCP development template, consuming Registry PADE module `1.0.0` and Experiment
-016 producer evidence. A 2026-12-06 consumer-side live acceptance checkpoint
-records dogfood evidence for published pins, all three binding modes,
-stop/start regeneration, deliberate verify-path failure/recovery, and PADE
-`v0.4.2` authorize/deny. The experiment is **not** complete: fresh trusted-RC
-create, live corrupted-signature rejection, allowlist/unsupported-demand
-distinction, and full credential-safe probes remain open.
+016 producer evidence. Consumer-side dogfood (2026-12-06) plus an isolated
+final harness (2026-12-07) closed all live acceptance gates — including fresh
+trusted-RC create, corrupted-signature rejection, allowlist vs unsupported
+demand distinction, and full credential-safe probes — without modifying
+`gcp-dev` or the active `gcp-development` template.
 
 ## Responsibility boundary
 

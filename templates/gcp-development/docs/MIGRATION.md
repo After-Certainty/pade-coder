@@ -54,4 +54,4 @@ Do not rewrite those archives to match this operational template.
 - Persistent disks from old workspaces are not migrated automatically; clone data explicitly if needed.
 - JetBrains modules are intentionally omitted; install locally or add a Registry module if required.
 - Do not delete a workspace expecting the boot disk to remain; export first if you need the data.
-- See [Experiment 003](../../../experiments/003-published-toolchain-integration/README.md) for the published-toolchain live acceptance checkpoint and remaining open gates (fresh trusted-RC create, live corrupted-signature rejection, allowlist/unsupported-demand distinction, full credential-safe probes).
+- See [Experiment 003](../../../experiments/003-published-toolchain-integration/README.md) for the published-toolchain live acceptance (complete as of 2026-12-07).

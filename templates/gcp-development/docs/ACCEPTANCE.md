@@ -7,12 +7,10 @@ Run against a newly created workspace from this template. Do not use these steps
 to publish or destroy resources from the template checkout itself. Do not modify
 production broker configuration.
 
-Consumer-side dogfood evidence for Experiment 003 (2026-12-06) is recorded in
-[`experiments/003-published-toolchain-integration/README.md`](../../../experiments/003-published-toolchain-integration/README.md).
-That run used updates of the existing `gcp-dev` workspace and does **not** close
-every gate below (notably fresh trusted-RC-from-inception create, live
-corrupted-signature rejection, allowlist/unsupported-demand distinction, and
-full credential-safe probe constraints).
+Experiment 003 live evidence is recorded in
+[`experiments/003-published-toolchain-integration/README.md`](../../../experiments/003-published-toolchain-integration/README.md)
+(dogfood checkpoint 2026-12-06 on `gcp-dev`; final isolated harness 2026-12-07
+closed the remaining gates — see `experiments/003-…/evidence/RUN.md`).
 
 ## Tools
 
@@ -87,11 +85,11 @@ replace for your domain before production use.
 - [ ] Stale bindings are revoked to `capabilities: {}` before trust evaluation
 - [ ] Bindings file is non-empty for allowlisted capabilities after bind (static caps empty; bindings come from Profile + policy)
 - [ ] Changing `allow-capabilities.txt` changes the capabilities passed into `rc-pade-bindings`
-- [ ] Unsupported demand and allowlist rejection remain distinguishable from verification failures (**still an open Experiment 003 gate**)
+- [x] Unsupported demand and allowlist rejection remain distinguishable from verification failures (Exp003 harness 2026-12-07)
 - [ ] Authorized capability (`github.repo.read`) works as broker policy allows
 - [ ] Denied capability (`github.repo.write` when broker returns 403) fails closed; write child must not run
-- [ ] Full credential-safe probes follow Exp016/Exp003 constraints (Material-only token, fixed `api.github.com`, `curl -q`, `--proto '=https'`, `--max-redirs 0`, token via 0600 header file, no ambient `gh`). Exp001-style read probes and credential-presence checks alone are insufficient (**still an open Experiment 003 gate**)
-- [ ] Live corrupted or untrusted handoff signature prevents projection and capability activation (**still an open Experiment 003 gate**; automated coverage exists in `tests/rc_verify.sh`)
+- [x] Full credential-safe probes follow Exp016/Exp003 constraints (Material-only token, fixed `api.github.com`, `curl -q`, `--proto '=https'`, `--max-redirs 0`, token via 0600 header file, no ambient `gh`) (Exp003 harness 2026-12-07)
+- [x] Live corrupted or untrusted handoff signature prevents projection and capability activation (Exp003 harness 2026-12-07; automated coverage also in `tests/rc_verify.sh`)
 - [ ] If verify/install fails, bindings remain empty and login still works for general tooling
 
 ### Verify-path failure note
@@ -108,7 +106,7 @@ SSH/tools remain available. That is **not** a substitute for live
 - [ ] Dev (and RC, when enabled) installers skip re-download when artifact SHA matches (for example cached `rc-pade` release)
 - [ ] Trusted-RC artifacts regenerate with identical digests after stop/start when inputs are unchanged
 - [ ] Workspace **deletion** destroys `google_compute_disk.root` (data loss unless separately exported)
-- [ ] Fresh workspace with trusted RC enabled from inception (**still an open Experiment 003 gate**; dogfood updates of an existing workspace are not sufficient)
+- [x] Fresh workspace with trusted RC enabled from inception (Exp003 harness 2026-12-07; isolated `gcp-acceptance-*`)
 
 ## Logging / ops / consumption
 

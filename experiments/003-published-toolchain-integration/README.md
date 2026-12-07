@@ -2,18 +2,18 @@
 
 ## Status
 
-**Live acceptance checkpoint recorded 2026-12-06 — Experiment 003 is not
-fully complete.**
+**Experiment 003 complete (2026-12-07).** Final live acceptance closed the four
+remaining gates via an isolated Mac→Coder harness (`harness/`) against a
+temporary `gcp-acceptance-*` template/workspace. Historical sanitized evidence
+from that live run: [`evidence/RUN.md`](evidence/RUN.md). The harness was
+afterward hardened for unique per-run ownership, fail-closed cleanup, and
+stricter probe classification (see [`harness/README.md`](harness/README.md));
+those strengthen subsequent runs without rewriting the historical gate record.
+Dogfood checkpoint evidence from 2026-12-06 on `gcp-dev` remains below for
+provenance.
 
-Consumer-side dogfood on the maintained `gcp-development` template and the
-existing `gcp-dev` workspace demonstrated published-toolchain composition,
-all three binding modes, stop/start regeneration, deliberate verify-path
-failure with an empty `signer.key` placeholder (and recovery), and broker
-authorize/deny with PADE Consumer `v0.4.2`.
-
-Remaining acceptance criteria are listed explicitly below. Do **not** treat
-this directory as a second independent live provenance trail for the
-published-vocabulary handoff. Canonical producer evidence (checkpoints,
+Do **not** treat this directory as a second independent live provenance trail
+for the published-vocabulary handoff. Canonical producer evidence (checkpoints,
 digests, producer-bundle) lives in
 [`rc-pade` Experiment 016](https://github.com/After-Certainty/rc-pade/tree/main/experiments/016-published-toolchain-handoff).
 Do not copy rc-pade provenance YAML into this repository.
@@ -150,28 +150,14 @@ access (fail-closed empty bindings; `start_blocks_login = false`).
 | Stop/start: new boot ID, preserved `$HOME`, identical artifacts, cached rc-pade | Live | **Passed** on dogfood `gcp-dev` |
 | Non-blocking SSH during initialization | Live | **Passed** |
 | Deliberate verify failure via empty `signer.key` placeholder + recovery | Live | **Passed** (input rejection / sync withheld / stale clear / restore — **not** live corrupted-signature crypto rejection) |
-| Fresh workspace provisioning with trusted RC enabled from inception | Live | **Open** (dogfood used updates of existing `gcp-dev`) |
-| Live corrupted-signature rejection | Live | **Open** (automated `rc_verify.sh` only so far) |
-| Unsupported demand vs operator allowlist rejection distinguishable | Live | **Open** |
-| Full credential-safe broker probes (all Exp003 constraints) | Live | **Open** — Exp001-style read probe + credential-presence checks do **not** establish every documented constraint |
-
-### Remaining acceptance criteria (explicit)
-
-These gates remain required before Experiment 003 may be marked complete:
-
-1. **Fresh workspace** created with trusted RC enabled from inception (no
-   reliance on an already-populated home from prior modes).
-2. **Live corrupted-signature rejection** of the Exp016 handoff evidence
-   (distinct from the empty `signer.key` placeholder test below).
-3. **Unsupported demand versus operator allowlist rejection**, distinguishable
-   from verification failures.
-4. **Full credential-safe broker probes** conforming to the constraints in the
-   next subsection. Existing Experiment 001 read probes and credential-presence
-   tests are insufficient evidence for every constraint.
+| Fresh workspace provisioning with trusted RC enabled from inception | Live | **Passed** (2026-12-07 harness; isolated `gcp-acceptance-*`) |
+| Live corrupted-signature rejection | Live | **Passed** (2026-12-07; byte-flip of 64-byte `evidence.sig`; distinct from `signer.key` placeholder) |
+| Unsupported demand vs operator allowlist rejection distinguishable | Live | **Passed** (2026-12-07; distinct `rc-pade` stderr classes after verify) |
+| Full credential-safe broker probes (all Exp003 constraints) | Live | **Passed** (2026-12-07; Material-only, fixed origin, `curl -q` / HTTPS-only / no redirects / 0600 header file) |
 
 ### Credential-safe probe constraints (from Exp016 / PR #34)
 
-Required for the remaining full-probe gate:
+Closed by the 2026-12-07 harness probes under `harness/probes/`:
 
 - Use only Material injected by `pade exec` (`GITHUB_TOKEN`); unset `GH_TOKEN`; never call ambient `gh`
 - Fixed allowlisted origin `https://api.github.com` only; refuse other API bases before sending credentials
@@ -179,9 +165,8 @@ Required for the remaining full-probe gate:
 - Token via 0600 header file (`-H @file`), not curl argv
 - Never print/persist tokens, JWTs, private keys, or Coder session tokens
 
-Dogfood authorize/deny on 2026-12-06 used an Exp001-style read probe and a
-write denial observation. That demonstrates broker policy outcomes with
-`v0.4.2`; it does **not** close the full credential-safe probe gate above.
+Dogfood authorize/deny on 2026-12-06 used an Exp001-style read probe and is
+retained as earlier evidence; the harness probes are the closing gate.
 
 ## Live result (2026-12-06)
 
@@ -238,8 +223,8 @@ digests, and successful GitHub read fulfillment without manual repair.
 
 This is **input / orchestration rejection**, not a demonstration of
 cryptographic **corrupted-signature** rejection. Live corrupted-signature
-rejection remains an open gate (automated coverage exists in
-`templates/gcp-development/tests/rc_verify.sh`).
+rejection was closed separately on 2026-12-07 (see final acceptance below;
+automated coverage remains in `templates/gcp-development/tests/rc_verify.sh`).
 
 ### Fulfillment outcomes (trusted RC)
 
@@ -247,12 +232,36 @@ rejection remains an open gate (automated coverage exists in
 - Read fulfillment exits 0.
 - Write denial exits 1 with HTTP 403.
 
+## Final live acceptance (2026-12-07)
+
+Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
+
+- Per-run unique `gacc-<stamp>-<rand>` template and workspace (Coder ≤32-char
+  name limit; never modified active `gcp-development` / never targeted `gcp-dev`)
+- Variants: baseline, corrupt-sig (byte-flip), allowlist-read-only, unsupported-demand (empty projection rules)
+- ID-only ownership registry; cleanup fails closed and retains the manifest on
+  unverified deletion; INT/TERM teardown
+- Credential-free unit tests: `harness/tests/run_tests.sh`
+
+| Gate | Result |
+|---|---|
+| 1 Fresh trusted-RC create | Passed — pins, digests `d7500e07…` / `2e4d0b11…`, broker bindings, non-blocking SSH |
+| 4 Credential-safe probes | Passed — read OK; write deny HTTP 403 / child not run |
+| 2 Corrupted-signature + recovery | Passed — verify fail-closed; restore identical digests + read |
+| 3 Allowlist vs unsupported | Passed — distinct `rc-pade` stderr; verify completed; bind withheld |
+
+Historical sanitized run log (pre-hardening harness revision):
+[`evidence/RUN-2026-12-07-pre-hardening.md`](evidence/RUN-2026-12-07-pre-hardening.md).
+Hardened re-run evidence (2026-12-07, all gates passed, verified cleanup):
+[`evidence/RUN.md`](evidence/RUN.md) — per-run `gacc-*` names, server UUIDs,
+strict PADE/signature probes.
+
 ## Execution checkpoints
 
 1. **Checkpoint A:** docs + template pin/handoff reconciliation + automated regressions — **done** (merged).
-2. **Checkpoint B:** publish/activate template; exercise general / static / trusted-RC modes — **done** on dogfood `gcp-dev` (fresh trusted-RC-from-inception create still **open**).
-3. **Checkpoint C:** live broker authorize/deny with PADE `v0.4.2`; stop/start; deliberate verify-path failure + recovery — **done** for those items; live corrupted-signature and allowlist/unsupported-demand distinction still **open**.
-4. **Checkpoint D:** record consumer-side live results — **this document**; mark Experiment 003 complete only after remaining open gates.
+2. **Checkpoint B:** publish/activate template; exercise general / static / trusted-RC modes — **done** on dogfood `gcp-dev`.
+3. **Checkpoint C:** live broker authorize/deny with PADE `v0.4.2`; stop/start; deliberate verify-path failure + recovery — **done**.
+4. **Checkpoint D:** final isolated harness closes remaining live gates — **done** (2026-12-07).
 
 ## Registry expansion (identify only; do not submit)
 
@@ -285,7 +294,6 @@ into the PADE Registry module.
 
 ## Success (full experiment)
 
-Experiment 003 is satisfied only when the remaining open gates above are also
-demonstrated on the live GCE-backed Coder path — without manual staging or
-broker/IAM changes for a passing result — in addition to the consumer-side
-evidence already recorded here.
+Experiment 003 is satisfied: automated regressions, dogfood checkpoint evidence,
+and the 2026-12-07 isolated harness live gates all passed without manual staging
+or broker/IAM changes for a passing result.

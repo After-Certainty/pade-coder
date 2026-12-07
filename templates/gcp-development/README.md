@@ -163,10 +163,9 @@ module "pade" {
 
 `pade_version = "v0.4.2"` is an intentional security override relative to the
 Registry module's published default (`v0.4.1`) and Exp016's live-proven Consumer
-pin. Consumer-side dogfood on 2026-12-06 proved authorize/deny with `v0.4.2`;
-Experiment 003 still records open gates (fresh trusted-RC create, live
-corrupted-signature rejection, allowlist distinction, full credential-safe
-probes).
+pin. Consumer-side dogfood (2026-12-06) and the Experiment 003 final harness
+(2026-12-07) proved authorize/deny with `v0.4.2` and closed the remaining live
+acceptance gates.
 
 `modules/rc-pade-bindings` remains git-pinned (not published to the Registry):
 
