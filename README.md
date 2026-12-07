@@ -195,8 +195,12 @@ authorization boundaries.
 [Experiment 003](experiments/003-published-toolchain-integration/README.md)
 composes independently released RC / rc-pade / PADE tooling on the maintained
 GCP development template, consuming Registry PADE module `1.0.0` and Experiment
-016 producer evidence. The initial checkpoint documents pins and prepares
-template changes; live GCE/broker acceptance is deferred.
+016 producer evidence. A 2026-12-06 consumer-side live acceptance checkpoint
+records dogfood evidence for published pins, all three binding modes,
+stop/start regeneration, deliberate verify-path failure/recovery, and PADE
+`v0.4.2` authorize/deny. The experiment is **not** complete: fresh trusted-RC
+create, live corrupted-signature rejection, allowlist/unsupported-demand
+distinction, and full credential-safe probes remain open.
 
 ## Responsibility boundary
 

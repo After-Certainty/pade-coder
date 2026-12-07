@@ -22,7 +22,9 @@ Released / published pins:
   PADE Registry module: registry.coder.com/after-certainty/pade/coder 1.0.0
   PADE Consumer: v0.4.2 (template override; Registry module default remains v0.4.1)
     rationale: Go 1.26.11 / net/http MaxBytesReader security bump vs Exp016 live v0.4.1
-    live authorize/deny with v0.4.2 remains an Experiment 003 acceptance gate
+    live authorize/deny with v0.4.2 dogfood-proved 2026-12-06 (see experiments/003)
+    Experiment 003 still open: fresh trusted-RC create, live corrupted-signature,
+    allowlist/unsupported-demand distinction, full credential-safe probes
   rc-cli (always-on development tooling):
     version: v0.6.3
     artifact: rc-cli_0.6.3_linux_amd64.tar.gz
