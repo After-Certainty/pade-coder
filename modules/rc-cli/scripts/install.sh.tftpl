@@ -17,15 +17,24 @@ say() {
   echo "rc-cli-coder: $*"
 }
 
+# Require --version to succeed and report exactly RC_VERSION (leading v optional
+# in output). Rejects prefix matches like v0.6.30 and prereleases like v0.6.3-rc.1.
 version_matches() {
   local bin="$1"
-  local out
+  local out status parsed
   [[ -x "$bin" ]] || return 1
-  out="$("$bin" --version 2>/dev/null || true)"
-  case "$out" in
-    *"$RC_VERSION"* | *"$RC_VERSION_RAW"*) return 0 ;;
-    *) return 1 ;;
-  esac
+  set +e
+  out="$("$bin" --version 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -eq 0 ]] || return 1
+  if [[ "$out" =~ (^|[[:space:]])(v?[0-9]+\.[0-9]+\.[0-9]+)([^0-9.+-]|$) ]]; then
+    parsed="$${BASH_REMATCH[2]}"
+  else
+    return 1
+  fi
+  [[ "$parsed" == v* ]] || parsed="v$parsed"
+  [[ "$parsed" == "$RC_VERSION" ]]
 }
 
 for command in curl tar sha256sum awk find; do
@@ -96,8 +105,12 @@ if [[ "$skip_download" -eq 0 ]]; then
 
   # Validate the staged candidate before recording cache success or replacing
   # any previous working installation.
-  version_matches "$stage/bin/rc" \
-    || die "staged rc version mismatch want=$RC_VERSION got=$("$stage/bin/rc" --version 2>/dev/null || true)"
+  if ! version_matches "$stage/bin/rc"; then
+    set +e
+    got="$("$stage/bin/rc" --version 2>&1)"
+    set -e
+    die "staged rc version mismatch want=$RC_VERSION got=$got"
+  fi
   printf '%s\n' "$expected_sha" > "$stage/.artifact-sha256"
 
   if [[ -e "$RELEASE_DIR" ]]; then
@@ -110,7 +123,12 @@ fi
 
 ln -sfn "$RELEASE_DIR/bin/rc" "$RC_BIN"
 [[ -x "$RC_BIN" ]] || die "rc missing or not executable at $RC_BIN"
-version_matches "$RC_BIN" || die "rc version mismatch want=$RC_VERSION got=$("$RC_BIN" --version 2>/dev/null || true)"
+if ! version_matches "$RC_BIN"; then
+  set +e
+  got="$("$RC_BIN" --version 2>&1)"
+  set -e
+  die "rc version mismatch want=$RC_VERSION got=$got"
+fi
 
 add_shell_exports() {
   profile="$1"
@@ -132,5 +150,6 @@ if [ -f "$HOME/.config/fish/config.fish" ]; then
 fi
 
 export PATH="$INSTALL_DIR:$PATH"
-say "rc_version_output=$("$RC_BIN" --version)"
+version_out="$("$RC_BIN" --version)"
+say "rc_version_output=$version_out"
 say "installed $RC_BIN"

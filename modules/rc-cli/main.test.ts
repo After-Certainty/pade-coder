@@ -299,6 +299,75 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     ).toBe(goodVersion);
   });
 
+  it("rejects a staged candidate that prints the expected version but exits nonzero", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_BIN})" --version`)
+    ).stdout.trim();
+
+    await sh(`mkdir -p /build/bad/bin
+cat > /build/bad/bin/rc <<'EOF'
+#!/bin/sh
+echo "rc version v0.6.3"
+exit 1
+EOF
+chmod 0755 /build/bad/bin/rc
+tar -czf /fixtures/rc-cli_0.6.3_linux_amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-cli_*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+    const failed = await run();
+    expect(failed.exitCode).not.toBe(0);
+    expect(failed.stdout + failed.stderr).toContain(
+      "staged rc version mismatch",
+    );
+    expect(failed.stdout + failed.stderr).toContain(
+      "sync_complete_skipped_after_failure",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect(
+      (await sh(`"$(readlink -f ${RC_BIN})" --version`)).stdout.trim(),
+    ).toBe(goodVersion);
+  });
+
+  it("rejects prefix and prerelease version strings that contain the expected release", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_BIN})" --version`)
+    ).stdout.trim();
+
+    for (const bogus of ["v0.6.30", "v0.6.3-rc.1"]) {
+      await sh(`mkdir -p /build/bad/bin
+cat > /build/bad/bin/rc <<EOF
+#!/bin/sh
+echo "rc version ${bogus}"
+EOF
+chmod 0755 /build/bad/bin/rc
+tar -czf /fixtures/rc-cli_0.6.3_linux_amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-cli_*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+      const failed = await run();
+      expect(failed.exitCode).not.toBe(0);
+      expect(failed.stdout + failed.stderr).toContain(
+        "staged rc version mismatch",
+      );
+      expect(failed.stdout + failed.stderr).toContain(
+        "sync_complete_skipped_after_failure",
+      );
+      expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+        `exp sync start ${SYNC_NAME}`,
+      );
+      expect(
+        (await sh(`"$(readlink -f ${RC_BIN})" --version`)).stdout.trim(),
+      ).toBe(goodVersion);
+    }
+  });
+
   it("reinstalls when a cached binary is damaged", async () => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
@@ -312,6 +381,29 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     expect((await sh(`"${RC_BIN}" --version`)).stdout.trim()).toContain(
       "v0.6.3",
     );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim().split("\n")).toEqual([
+      `exp sync start ${SYNC_NAME}`,
+      `exp sync complete ${SYNC_NAME}`,
+    ]);
+  });
+
+  it("reinstalls when a cached binary prints the expected version but exits nonzero", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    await sh(`cat > /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc <<'EOF'
+#!/bin/sh
+echo "rc version v0.6.3"
+exit 1
+EOF
+chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+rm -f /tmp/curl.log /tmp/coder.log`);
+    const recovered = await run();
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.stdout).toContain("cached install invalid or damaged");
+    expect(recovered.stdout).toContain("installing rc-cli v0.6.3");
+    const version = await sh(`"${RC_BIN}" --version`);
+    expect(version.exitCode).toBe(0);
+    expect(version.stdout.trim()).toContain("v0.6.3");
     expect((await sh("cat /tmp/coder.log")).stdout.trim().split("\n")).toEqual([
       `exp sync start ${SYNC_NAME}`,
       `exp sync complete ${SYNC_NAME}`,

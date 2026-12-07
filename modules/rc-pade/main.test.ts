@@ -86,7 +86,7 @@ for version in v0.1.0 v0.0.9; do
 #!/bin/sh
 echo "$@" >> /tmp/rc-pade.log
 if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
-  echo "Usage: rc-pade bind [flags]"
+  echo "Usage of bind:"
   exit 0
 fi
 echo "rc-pade __TEST_RC_PADE_VERSION__"
@@ -198,7 +198,9 @@ describe("rc-pade", () => {
       "utf8",
     );
     expect(renderedInstaller(instance.script)).toBe(
-      template.replace("${RC_PADE_VERSION}", "v0.1.0"),
+      template
+        .replace("${RC_PADE_VERSION}", "v0.1.0")
+        .replaceAll("$${", "${"),
     );
 
     const result = await run();
@@ -260,7 +262,7 @@ cat > /build/bad/rc-pade <<'EOF'
 #!/bin/sh
 echo "$@" >> /tmp/rc-pade.log
 if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
-  echo "Usage: rc-pade bind [flags]"
+  echo "Usage of bind:"
   exit 0
 fi
 echo "rc-pade v9.9.9"
@@ -271,7 +273,7 @@ cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS`);
     const result = await run();
     expect(result.exitCode).not.toBe(0);
     expect(result.stdout + result.stderr).toContain(
-      "staged rc-pade version mismatch",
+      "staged rc-pade validation failed",
     );
     expect(result.stdout + result.stderr).toContain(
       "sync_complete_skipped_after_failure",
@@ -301,7 +303,7 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     const failed = await run();
     expect(failed.exitCode).not.toBe(0);
     expect(failed.stdout + failed.stderr).toContain(
-      "staged rc-pade version mismatch",
+      "staged rc-pade validation failed",
     );
     expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
       `exp sync start ${SYNC_NAME}`,
@@ -309,6 +311,120 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     expect(
       (await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)).stdout.trim(),
     ).toBe(goodVersion);
+  });
+
+  it("rejects a staged candidate that prints the expected version but exits nonzero", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)
+    ).stdout.trim();
+
+    await sh(`mkdir -p /build/bad
+cat > /build/bad/rc-pade <<'EOF'
+#!/bin/sh
+if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
+  echo "Usage of bind:"
+  exit 0
+fi
+echo "rc-pade v0.1.0"
+exit 1
+EOF
+chmod 0755 /build/bad/rc-pade
+tar -czf /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+    const failed = await run();
+    expect(failed.exitCode).not.toBe(0);
+    expect(failed.stdout + failed.stderr).toContain(
+      "staged rc-pade validation failed",
+    );
+    expect(failed.stdout + failed.stderr).toContain(
+      "sync_complete_skipped_after_failure",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect(
+      (await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)).stdout.trim(),
+    ).toBe(goodVersion);
+  });
+
+  it("rejects a staged candidate whose bind help exits nonzero", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)
+    ).stdout.trim();
+
+    await sh(`mkdir -p /build/bad
+cat > /build/bad/rc-pade <<'EOF'
+#!/bin/sh
+if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
+  echo "Usage of bind:"
+  exit 1
+fi
+echo "rc-pade v0.1.0"
+EOF
+chmod 0755 /build/bad/rc-pade
+tar -czf /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+    const failed = await run();
+    expect(failed.exitCode).not.toBe(0);
+    expect(failed.stdout + failed.stderr).toContain(
+      "staged rc-pade validation failed",
+    );
+    expect(failed.stdout + failed.stderr).toContain(
+      "sync_complete_skipped_after_failure",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect(
+      (await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)).stdout.trim(),
+    ).toBe(goodVersion);
+  });
+
+  it("rejects prefix and prerelease version strings that contain the expected release", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)
+    ).stdout.trim();
+
+    for (const bogus of ["v0.1.00", "v0.1.0-rc.1"]) {
+      await sh(`mkdir -p /build/bad
+cat > /build/bad/rc-pade <<EOF
+#!/bin/sh
+if [ "\$1" = "bind" ] && [ "\$2" = "--help" ]; then
+  echo "Usage of bind:"
+  exit 0
+fi
+echo "rc-pade ${bogus}"
+EOF
+chmod 0755 /build/bad/rc-pade
+tar -czf /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+      const failed = await run();
+      expect(failed.exitCode).not.toBe(0);
+      expect(failed.stdout + failed.stderr).toContain(
+        "staged rc-pade validation failed",
+      );
+      expect(failed.stdout + failed.stderr).toContain(
+        "sync_complete_skipped_after_failure",
+      );
+      expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+        `exp sync start ${SYNC_NAME}`,
+      );
+      expect(
+        (await sh(`"$(readlink -f ${RC_PADE_BIN})" --version`)).stdout.trim(),
+      ).toBe(goodVersion);
+    }
   });
 
   it("reinstalls when a cached binary is damaged", async () => {
@@ -324,6 +440,33 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     expect((await sh(`"${RC_PADE_BIN}" --version`)).stdout.trim()).toContain(
       "v0.1.0",
     );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim().split("\n")).toEqual([
+      `exp sync start ${SYNC_NAME}`,
+      `exp sync complete ${SYNC_NAME}`,
+    ]);
+  });
+
+  it("reinstalls when a cached binary prints the expected version but exits nonzero", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    await sh(`cat > /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade <<'EOF'
+#!/bin/sh
+if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
+  echo "Usage of bind:"
+  exit 0
+fi
+echo "rc-pade v0.1.0"
+exit 1
+EOF
+chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade
+rm -f /tmp/curl.log /tmp/coder.log`);
+    const recovered = await run();
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.stdout).toContain("cached install invalid or damaged");
+    expect(recovered.stdout).toContain("installing rc-pade v0.1.0");
+    const version = await sh(`"${RC_PADE_BIN}" --version`);
+    expect(version.exitCode).toBe(0);
+    expect(version.stdout.trim()).toContain("v0.1.0");
     expect((await sh("cat /tmp/coder.log")).stdout.trim().split("\n")).toEqual([
       `exp sync start ${SYNC_NAME}`,
       `exp sync complete ${SYNC_NAME}`,
