@@ -1,12 +1,13 @@
 # Experiment 003 Final Live Acceptance — Evidence
 
-> Historical record of the 2026-12-07 live gate run. Subsequent harness
-> hardening (unique per-run ownership, fail-closed cleanup, stricter probes)
-> does not rewrite this evidence; see `harness/README.md`.
-
-- UTC start: 2026-12-07T01:39:04Z
+- UTC start: 2026-12-07T02:26:50Z
 - Host: local Mac harness via authenticated Coder CLI
-- Acceptance template: `gcp-acceptance` (isolated; `gcp-development` untouched)
+- Run ID: `20261207022643-53f95c5d` (isolated `runs/` paths)
+- Acceptance template: `gacc-2612070226-f0e679` (per-run unique; `gcp-development` untouched)
+- Acceptance workspace: `pending-allocation` (per-run unique; `gcp-dev` untouched)
+- Template ID: ``
+- Workspace ID: ``
+- Owner user ID: `616087bc-5f60-4f63-8407-322e5b1ba2e8`
 - Protected workspace: `gcp-dev` must remain untouched
 
 ## Component pins (expected)
@@ -28,7 +29,7 @@
 
 
 ```text
-exp003-harness: coder preflight ok
+exp003-harness: coder preflight ok (timeout=/usr/local/bin/timeout)
 [  Coder is running at http://127.0.0.1:3000, You're authenticated as ksteffe !
 ]
 ```
@@ -39,9 +40,12 @@ exp003-harness: coder preflight ok
 
 ```text
 WORKSPACE          TEMPLATE         STATUS   HEALTHY  LAST BUILT  CURRENT VERSION  OUTDATED  STARTS AT  STOPS AFTER  
-  ksteffe/gcp-dev  gcp-development  Started  true     1h40m       v8               false                8h           
+  ksteffe/gcp-dev  gcp-development  Started  true     2h28m       v8               false                8h           
 ```
 
+- Run ID: `20261207022643-53f95c5d` (isolated paths under `runs/20261207022643-53f95c5d/`)
+- Owned template (collision-checked): `gacc-2612070226-f0e679`
+- Owned workspace (collision-checked): `gacc-2612070226-259645`
 
 ### Gate 1 — non-blocking SSH
 
@@ -102,7 +106,7 @@ CREDENTIAL_SAFE_READ_OK
 ```text
 WRITE_EXIT:1
 WRITE_CHILD:not_run
-DENY_CLASS:HTTP_403
+DENY_CLASS:PADE_BROKER_RESOLVE_DENIED_HTTP_403
 CREDENTIAL_SAFE_WRITE_DENY_OK
 ```
 
@@ -115,6 +119,7 @@ CREDENTIAL_SAFE_WRITE_DENY_OK
 
 
 ```text
+UNBOUND_CAPABILITY_REJECTED
 VERIFY_FAILURE_OK
 --- run.log excerpt ---
 rc-trusted-bindings: verifier: untrusted_handoff evidence_untrusted: signature does not match configured trusted public key
@@ -184,11 +189,11 @@ TOOLS_OK
 
 ```text
 ==> ⧗ Running workspace agent startup scripts (non-blocking)
-=== ✘ Running workspace agent startup scripts (non-blocking) [16427ms]
+=== ✘ Running workspace agent startup scripts (non-blocking) [31399ms]
 Warning: A startup script exited with an error and your workspace may be incomplete.
 For more information and troubleshooting, see https://coder.com/docs/@v2.39.4/admin/templates/troubleshooting#startup-script-exited-with-an-error and https://coder.com/docs/admin/templates/troubleshooting
 bash: -c: option requires an argument
-=== /tmp/coder-script-bc01d8ba-2ce1-40f9-99ae-6a8a2a207803.log ===
+=== /tmp/coder-script-d3eb80a1-5e0f-47b4-8165-7b64e2500db0.log ===
 Unit "after-certainty-rc-pade-bindings" declared dependencies: [after-certainty-pade-install_script, after-certainty-rc-trusted-bindings, after-certainty-rc-pade-install]
 Unit "after-certainty-rc-pade-bindings" is waiting for dependencies to be satisfied: [after-certainty-pade-install_script, after-certainty-rc-pade-install, after-certainty-rc-trusted-bindings]
 Unit "after-certainty-rc-pade-bindings" finished waiting for dependencies: [after-certainty-pade-install_script, after-certainty-rc-pade-install, after-certainty-rc-trusted-bindings]
@@ -220,11 +225,11 @@ TOOLS_OK
 
 ```text
 ==> ⧗ Running workspace agent startup scripts (non-blocking)
-=== ✘ Running workspace agent startup scripts (non-blocking) [17398ms]
+=== ✘ Running workspace agent startup scripts (non-blocking) [16318ms]
 Warning: A startup script exited with an error and your workspace may be incomplete.
 For more information and troubleshooting, see https://coder.com/docs/@v2.39.4/admin/templates/troubleshooting#startup-script-exited-with-an-error and https://coder.com/docs/admin/templates/troubleshooting
 bash: -c: option requires an argument
-=== /tmp/coder-script-88f46442-4398-4c02-b821-7a63c6b4684f.log ===
+=== /tmp/coder-script-6e543350-d049-4b14-a19e-f0d22d3ff6d8.log ===
 Unit "after-certainty-rc-pade-bindings" declared dependencies: [after-certainty-pade-install_script, after-certainty-rc-trusted-bindings, after-certainty-rc-pade-install]
 Unit "after-certainty-rc-pade-bindings" is waiting for dependencies to be satisfied: [after-certainty-pade-install_script, after-certainty-rc-pade-install, after-certainty-rc-trusted-bindings]
 Unit "after-certainty-rc-pade-bindings" finished waiting for dependencies: [after-certainty-pade-install_script, after-certainty-rc-pade-install, after-certainty-rc-trusted-bindings]
@@ -252,7 +257,7 @@ HANDOFF_SUCCESS_OK
 ```text
 WRITE_EXIT:1
 WRITE_CHILD:not_run
-DENY_CLASS:HTTP_403
+DENY_CLASS:PADE_BROKER_RESOLVE_DENIED_HTTP_403
 CREDENTIAL_SAFE_WRITE_DENY_OK
 ```
 
@@ -265,14 +270,18 @@ CREDENTIAL_SAFE_WRITE_DENY_OK
 
 - All four remaining Experiment 003 live acceptance gates **passed**.
 - Automated coverage (template `tests/rc_verify.sh`, `tests/run.sh`) remains distinct from this live evidence.
+- Historical `evidence/RUN.md` from the 2026-12-07 live run records gate outcomes under the pre-hardening harness; this harness revision strengthens ownership, cleanup, and probe gates for subsequent runs.
+- Workspace server ID: `40b28e4c-2ef8-4f7d-89d8-8d08b2772f7f`
+- Template server ID: `c1fe9cdd-aa87-43fa-a1ff-748b22e7c06d`
+- Owner user ID: `616087bc-5f60-4f63-8407-322e5b1ba2e8`
 
 ### Coder list (before owned cleanup)
 
 
 ```text
-WORKSPACE                                TEMPLATE         STATUS   HEALTHY  LAST BUILT  CURRENT VERSION  OUTDATED  STARTS AT  STOPS AFTER  
-  ksteffe/gcp-acceptance-20261207013903  gcp-acceptance   Started  true     1m          baseline-final   false                2h           
-  ksteffe/gcp-dev                        gcp-development  Started  true     1h59m       v8               false                8h           
+WORKSPACE                         TEMPLATE                STATUS   HEALTHY  LAST BUILT  CURRENT VERSION  OUTDATED  STARTS AT  STOPS AFTER  
+  ksteffe/gacc-2612070226-259645  gacc-2612070226-f0e679  Started  true     1m          baseline-final   false                2h           
+  ksteffe/gcp-dev                 gcp-development         Started  true     2h50m       v8               false                8h           
 ```
 
 
@@ -281,13 +290,16 @@ WORKSPACE                                TEMPLATE         STATUS   HEALTHY  LAST
 
 ```text
 WORKSPACE          TEMPLATE         STATUS   HEALTHY  LAST BUILT  CURRENT VERSION  OUTDATED  STARTS AT  STOPS AFTER  
-  ksteffe/gcp-dev  gcp-development  Started  true     1h59m       v8               false                8h           
+  ksteffe/gcp-dev  gcp-development  Started  true     2h50m       v8               false                8h           
 ```
 
 
 ## Cleanup
 
 - Harness status: **passed**
-- UTC end: 2026-12-07T01:58:06Z
-- Acceptance workspace under test: `gcp-acceptance-20261207013903`
+- UTC end: 2026-12-07T02:49:07Z
+- Acceptance workspace under test: `gacc-2612070226-259645`
+- Cleanup result: `ok`
+- Cleanup detail: `workspace_deleted:40b28e4c-2ef8-4f7d-89d8-8d08b2772f7f,template_deleted:c1fe9cdd-aa87-43fa-a1ff-748b22e7c06d`
+- Ownership manifest: cleared after verified deletion
 - Protected resources: `gcp-dev` / `gcp-development` were never targeted by harness cleanup or mutation.

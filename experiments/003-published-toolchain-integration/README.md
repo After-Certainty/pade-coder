@@ -236,8 +236,8 @@ automated coverage remains in `templates/gcp-development/tests/rc_verify.sh`).
 
 Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
 
-- Per-run unique `gcp-acceptance-<stamp>` template and workspace (never
-  modified active `gcp-development` / never targeted `gcp-dev`)
+- Per-run unique `gacc-<stamp>-<rand>` template and workspace (Coder ≤32-char
+  name limit; never modified active `gcp-development` / never targeted `gcp-dev`)
 - Variants: baseline, corrupt-sig (byte-flip), allowlist-read-only, unsupported-demand (empty projection rules)
 - ID-only ownership registry; cleanup fails closed and retains the manifest on
   unverified deletion; INT/TERM teardown
@@ -252,9 +252,9 @@ Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
 
 Historical sanitized run log (pre-hardening harness revision):
 [`evidence/RUN-2026-12-07-pre-hardening.md`](evidence/RUN-2026-12-07-pre-hardening.md).
-A subsequent hardened re-run writes [`evidence/RUN.md`](evidence/RUN.md).
-Harness hardening after review addresses reusable-gate false-pass risks and
-ownership/cleanup safety for later runs.
+Hardened re-run evidence (2026-12-07, all gates passed, verified cleanup):
+[`evidence/RUN.md`](evidence/RUN.md) — per-run `gacc-*` names, server UUIDs,
+strict PADE/signature probes.
 
 ## Execution checkpoints
 
