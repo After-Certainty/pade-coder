@@ -497,8 +497,13 @@ rm -f /tmp/curl.log /tmp/coder.log`);
 
     const { run, sh } = await setup({}, { realNetwork: true });
     const result = await run();
-    expect(result.exitCode).toBe(0);
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `published install failed (${result.exitCode}):\n${result.stdout}${result.stderr}`,
+      );
+    }
     expect(result.stdout).toContain("installing rc-pade v0.1.0");
+    expect(result.stdout).toContain("rc_pade_help_bind=");
     const version = (await sh(`"${RC_PADE_BIN}" --version`)).stdout.trim();
     expect(version).toMatch(/v0\.1\.0/);
     expect((await sh(`"${RC_PADE_BIN}" bind --help`)).exitCode).toBe(0);

@@ -165,6 +165,9 @@ fi
 export PATH="$INSTALL_DIR:$PATH"
 version_out="$("$RC_PADE_BIN" --version)"
 say "rc_pade_version_output=$version_out"
-help_out="$("$RC_PADE_BIN" bind --help 2>&1 | head -n 5 | tr '\n' '|')"
-say "rc_pade_help_bind=$help_out"
+# Capture help fully first. Piping the binary through head under pipefail can
+# SIGPIPE (exit 141) once head closes after a few lines of real release output.
+help_out="$("$RC_PADE_BIN" bind --help 2>&1)"
+help_preview="$(awk 'BEGIN{ORS="|"} NR<=5{print}' <<< "$help_out")"
+say "rc_pade_help_bind=$help_preview"
 say "installed $RC_PADE_BIN"
