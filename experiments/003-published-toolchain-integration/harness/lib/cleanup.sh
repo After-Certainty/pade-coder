@@ -33,6 +33,26 @@ cleanup_owned() {
   say "cleanup: starting owned-resource teardown"
   CLEANUP_RESULT="running"
 
+  # Ambiguous create/push evidence means operator reconciliation is required —
+  # even when deletable names were cleared to avoid adopting foreign IDs.
+  if [[ "$(owned_get WORKSPACE_CREATE_AMBIGUOUS)" == "1" ]]; then
+    detail+=("workspace_create_ambiguous")
+    warn "cleanup: WORKSPACE_CREATE_AMBIGUOUS set; refusing delete — operator reconciliation required"
+    rc=1
+  fi
+  if [[ "$(owned_get TEMPLATE_PUSH_AMBIGUOUS)" == "1" ]]; then
+    detail+=("template_push_ambiguous")
+    warn "cleanup: TEMPLATE_PUSH_AMBIGUOUS set; refusing delete — operator reconciliation required"
+    rc=1
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    CLEANUP_DETAIL="$(IFS=,; echo "${detail[*]}")"
+    CLEANUP_RESULT="unverified_or_failed"
+    warn "cleanup: unfinished; ownership manifest retained at $OWNED_REGISTRY"
+    say "cleanup: finished with failures ($CLEANUP_DETAIL)"
+    return 1
+  fi
+
   if [[ -z "$ws" && -z "$template" ]]; then
     say "cleanup: no owned workspace or template registered"
     CLEANUP_RESULT="ok_noop"
@@ -49,18 +69,6 @@ cleanup_owned() {
     CLEANUP_RESULT="unverified_or_failed"
     warn "cleanup: unfinished; ownership manifest retained at $OWNED_REGISTRY"
     return 1
-  fi
-
-  # Never delete resources whose create/push was ambiguous / unproven.
-  if [[ "$(owned_get WORKSPACE_CREATE_AMBIGUOUS)" == "1" ]]; then
-    detail+=("workspace_create_ambiguous")
-    warn "cleanup: WORKSPACE_CREATE_AMBIGUOUS set; refusing delete — operator reconciliation required"
-    rc=1
-  fi
-  if [[ "$(owned_get TEMPLATE_PUSH_AMBIGUOUS)" == "1" ]]; then
-    detail+=("template_push_ambiguous")
-    warn "cleanup: TEMPLATE_PUSH_AMBIGUOUS set; refusing template delete — operator reconciliation required"
-    rc=1
   fi
 
   if [[ -n "$ws" && "$rc" -eq 0 ]]; then

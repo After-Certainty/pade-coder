@@ -88,10 +88,14 @@ assert_fails "require_owned_workspace without registration" \
 
 tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
-coder_cmd templates push "$tname" --directory "$work2" --name v1 --message m --variables-file /dev/null --yes >/dev/null
-# Simulate push_acceptance_version ID capture:
+mkdir -p "$work2/stage"
+# Minimal stage dir for create_acceptance_template / push (rsync needs TEMPLATE_SRC;
+# for unit tests call create path via mock create + ID record).
+coder_cmd templates create "$tname" --directory "$work2" --message m --variables-file /dev/null --yes >/dev/null
 tid="$(template_id_by_name "$tname")"
 owned_set ACCEPTANCE_TEMPLATE_ID "$tid"
+owned_set TEMPLATE_CREATED 1
+coder_cmd templates push "$tname" --directory "$work2" --name v1 --message m --variables-file /dev/null --yes >/dev/null
 owned_set TEMPLATE_PUSHED 1
 wname="$(allocate_acceptance_workspace_name)"
 create_acceptance_workspace "$wname" "v1"
@@ -128,7 +132,7 @@ owned_init
 owned_record_owner "$(coder_cmd whoami)"
 tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
-coder_cmd templates push "$tname" >/dev/null
+coder_cmd templates create "$tname" >/dev/null
 owned_set ACCEPTANCE_TEMPLATE_ID "$(template_id_by_name "$tname")"
 wname="$(allocate_acceptance_workspace_name)"
 create_acceptance_workspace "$wname" "v1"
@@ -222,7 +226,7 @@ owned_init
 owned_record_owner "$(coder_cmd whoami)"
 tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
-coder_cmd templates push "$tname" >/dev/null
+coder_cmd templates create "$tname" >/dev/null
 owned_set ACCEPTANCE_TEMPLATE_ID "$(template_id_by_name "$tname")"
 wname="$(allocate_acceptance_workspace_name)"
 create_acceptance_workspace "$wname" "v1"
@@ -254,7 +258,7 @@ owned_init
 owned_record_owner "$(coder_cmd whoami)"
 tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
-coder_cmd templates push "$tname" >/dev/null
+coder_cmd templates create "$tname" >/dev/null
 owned_set ACCEPTANCE_TEMPLATE_ID "$(template_id_by_name "$tname")"
 wname="$(allocate_acceptance_workspace_name)"
 # Pre-seed a foreign workspace with that name, then force create failure.
@@ -287,6 +291,56 @@ set -e
 [[ -f "$MOCK_CODER_STATE/workspaces/$wname" ]] \
   && pass "pre-existing same-name workspace not deleted after ambiguous create" \
   || fail "pre-existing same-name workspace not deleted after ambiguous create"
+
+# --- templates create race after precheck: do not upsert / adopt ID ---------
+work_race="$(mktemp -d "${TMPDIR:-/tmp}/exp003-race.XXXXXX")"
+with_mock_env "$work_race"
+source "$HARNESS_DIR/lib/common.sh"
+source "$HARNESS_DIR/lib/coder.sh"
+source "$HARNESS_DIR/lib/template.sh"
+source "$HARNESS_DIR/lib/cleanup.sh"
+owned_init
+owned_record_owner "$(coder_cmd whoami)"
+tname="$(allocate_acceptance_template_name)"
+register_acceptance_template "$tname"
+stage="$work_race/stage"
+mkdir -p "$stage"
+# Inject collision between precheck and create resolution.
+: >"$MOCK_CODER_STATE/collide_before_create"
+assert_fails "templates create refuses race collision (no upsert)" \
+  create_acceptance_template "$stage" "baseline" "race test"
+if [[ -z "$(owned_get ACCEPTANCE_TEMPLATE_ID)" ]]; then
+  pass "race collision does not adopt template ID"
+else
+  fail "race collision does not adopt template ID"
+fi
+[[ "$(owned_get TEMPLATE_PUSH_AMBIGUOUS)" == "1" ]] \
+  && pass "race collision marks TEMPLATE_PUSH_AMBIGUOUS" \
+  || fail "race collision marks TEMPLATE_PUSH_AMBIGUOUS"
+# Foreign/raced template file exists; cleanup must refuse delete.
+set +e
+cleanup_owned
+crc=$?
+set -e
+[[ "$crc" -ne 0 ]] && pass "cleanup refuses delete after ambiguous template create" \
+  || fail "cleanup refuses delete after ambiguous template create"
+[[ -f "$MOCK_CODER_STATE/templates/$tname" ]] \
+  && pass "raced template not deleted by cleanup" \
+  || fail "raced template not deleted by cleanup"
+
+# push without prior create-only ID must fail
+work_push="$(mktemp -d "${TMPDIR:-/tmp}/exp003-push.XXXXXX")"
+with_mock_env "$work_push"
+source "$HARNESS_DIR/lib/common.sh"
+source "$HARNESS_DIR/lib/coder.sh"
+source "$HARNESS_DIR/lib/template.sh"
+owned_init
+owned_record_owner "$(coder_cmd whoami)"
+tname="$(allocate_acceptance_template_name)"
+register_acceptance_template "$tname"
+mkdir -p "$work_push/stage"
+assert_fails "push refuses without create-only template ID" \
+  push_acceptance_version "$work_push/stage" "baseline" "no id"
 
 # --- Rejected reused run directory does not cleanup foreign manifest --------
 work_reuse="$(mktemp -d "${TMPDIR:-/tmp}/exp003-reuse.XXXXXX")"
@@ -331,7 +385,7 @@ else
   pass "timeout cannot run bash function coder_cmd (expected fail)"
 fi
 
-rm -rf "$work" "$work2" "$work3" "$work3b" "$work_a" "$work_b" "$work4" "$work_json" "$work_fc" "$work_reuse"
+rm -rf "$work" "$work2" "$work3" "$work3b" "$work_a" "$work_b" "$work4" "$work_json" "$work_fc" "$work_race" "$work_push" "$work_reuse"
 
 echo
 echo "ownership/cleanup: $PASS passed, $FAIL failed"

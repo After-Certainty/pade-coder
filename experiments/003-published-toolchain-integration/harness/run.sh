@@ -118,7 +118,9 @@ evidence_note "- Owned workspace (collision-checked): \`$WS_NAME\`"
 # ---------------------------------------------------------------------------
 say "=== Gate 1: fresh trusted RC workspace ==="
 baseline_dir="$("$HARNESS_DIR/variants/stage_baseline.sh" | tail -1)"
-push_acceptance_version "$baseline_dir" "baseline" "Exp003 baseline Exp016 embeds"
+# Create-only allocation (templates create), then named baseline version via push
+# against the verified owned ID — never upsert an unowned name.
+create_acceptance_template "$baseline_dir" "baseline" "Exp003 baseline Exp016 embeds"
 create_acceptance_workspace "$WS_NAME" "baseline"
 
 wait_agent_reachable "$WS_NAME" 1800

@@ -150,6 +150,25 @@ PY
           done
         fi
         ;;
+      create)
+        name="${1:-}"
+        if [[ -f "$STATE/fail_templates_create" ]]; then
+          echo "mock: templates create failed" >&2
+          exit 1
+        fi
+        [[ -n "$name" ]] || { echo "templates create: name required" >&2; exit 1; }
+        mkdir -p "$STATE/templates"
+        # Race injection: appear after caller's precheck, before create resolves.
+        if [[ -f "$STATE/collide_before_create" ]]; then
+          : >"$STATE/templates/$name"
+        fi
+        if [[ -f "$STATE/templates/$name" ]]; then
+          echo "mock: template \"$name\" already exists" >&2
+          exit 1
+        fi
+        : >"$STATE/templates/$name"
+        echo "created template $name"
+        ;;
       push)
         name="${1:-}"
         if [[ -f "$STATE/fail_push" ]]; then
@@ -158,6 +177,7 @@ PY
         fi
         [[ -n "$name" ]] || { echo "templates push: name required" >&2; exit 1; }
         mkdir -p "$STATE/templates"
+        # Push upserts — but harness must only call it after create-owned ID.
         : >"$STATE/templates/$name"
         echo "pushed template $name"
         ;;

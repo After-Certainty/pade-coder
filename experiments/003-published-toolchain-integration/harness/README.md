@@ -11,8 +11,9 @@ name fallback).
 
 - Never targets workspace `gcp-dev` or template `gcp-development`.
 - Per-run isolated paths under `../runs/<RUN_ID>/` (manifest, stage, tmp).
-- Collision-checked unique names (stamp + random); ownership records server
-  UUIDs + owner identity after create/push — not names alone.
+- Collision-checked unique names (stamp + random); first template allocation
+  uses create-only `coder templates create` (not upsert `push`); ownership
+  records server UUIDs + owner identity after proven create — not names alone.
 - Mutations/deletes verify live server ID and owner against the manifest.
 - Cleanup returns nonzero on delete/list/absence-check failure and retains the
   per-run manifest for safe retry; INT/TERM trigger fail-closed teardown.
