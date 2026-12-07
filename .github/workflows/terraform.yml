@@ -48,9 +48,35 @@ jobs:
         working-directory: modules/rc-pade-bindings
         run: terraform test -verbose
 
+      - name: Initialize RC CLI module
+        working-directory: modules/rc-cli
+        run: terraform init -upgrade -backend=false
+
+      - name: Validate RC CLI module
+        working-directory: modules/rc-cli
+        run: terraform validate
+
+      - name: Test RC CLI module
+        working-directory: modules/rc-cli
+        run: terraform test -verbose
+
+      - name: Initialize rc-pade install module
+        working-directory: modules/rc-pade
+        run: terraform init -upgrade -backend=false
+
+      - name: Validate rc-pade install module
+        working-directory: modules/rc-pade
+        run: terraform validate
+
+      - name: Test rc-pade install module
+        working-directory: modules/rc-pade
+        run: terraform test -verbose
+
       - name: ShellCheck module scripts
         run: |
           shellcheck --severity=warning modules/pade/scripts/install.sh.tftpl
+          shellcheck --severity=warning modules/rc-cli/scripts/install.sh.tftpl
+          shellcheck --severity=warning modules/rc-pade/scripts/install.sh.tftpl
           shellcheck --severity=warning modules/rc-pade-bindings/scripts/bind.sh.tftpl
 
       - name: Check Experiment 001 smoke shell syntax

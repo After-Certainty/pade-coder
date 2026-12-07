@@ -42,7 +42,9 @@ through Coder synchronization names.
 
 ## Example
 
-Use `module.pade` in dynamic mode:
+Use `module.pade` in dynamic mode and the reusable
+[`modules/rc-pade`](../rc-pade/) installer. Keep installation, independent
+handoff verification, capability projection, and broker authorization separate:
 
 ```tf
 module "pade" {
@@ -52,6 +54,11 @@ module "pade" {
 
   # Dynamic mode: PADE starts each workspace lifecycle with no capabilities.
   broker_capabilities = []
+}
+
+module "rc_pade" {
+  source   = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pade"
+  agent_id = coder_agent.main.id
 }
 ```
 
@@ -70,16 +77,22 @@ module "rc_pade_bindings" {
   bindings_path  = module.pade.bindings_path
   pade_scripts   = module.pade.scripts
 
-  # These names are examples. The template must supply real scripts that only
-  # complete after successful verification / installation.
-  prerequisite_scripts = [
-    "rc-handoff-verify",
-    "rc-pade-install",
-  ]
+  # Install sync names come from modules/rc-pade. The verifier sync name remains
+  # caller-owned until a released handoff-verifier module exists.
+  prerequisite_scripts = concat(
+    ["rc-handoff-verify"],
+    module.rc_pade.scripts,
+  )
 
-  rc_pade_command = "~/.local/bin/rc-pade"
+  rc_pade_command = module.rc_pade.rc_pade_command
 }
 ```
+
+Compatibility note: this bindings helper already accepts installer outputs via
+`prerequisite_scripts` and `rc_pade_command`. Substantive orchestration changes
+are deferred until Experiment 003 final acceptance findings are available.
+Registry publication of this bindings module, a released handoff-verifier
+binary, and durable operator-input delivery remain open.
 
 A workload that requires the generated bindings should wait on this module:
 

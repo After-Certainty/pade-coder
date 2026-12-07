@@ -94,35 +94,43 @@ Existing static templates remain compatible. This change does not alter PADE's p
 
 The original Experiment 001 module dogfood proved one static path. Later `rc-pade` Experiments 013–014 reused this module's dynamic outputs and module-managed bindings in the same GCE-backed Coder environment.
 
-| Dimension           | Proven evidence                                                                                              | Accepted, not yet validated here |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| Workload identity   | `gce` (GCE metadata)                                                                                         | `cursor`                         |
-| Workspace OS / arch | Linux `amd64`                                                                                                | Linux `arm64`                    |
-| PADE version        | `v0.3.0` static Experiment 001; `v0.4.1` later dynamic module-managed path                                   | other PADE releases              |
-| Capability          | `github.repo.read` authorized; `github.repo.write` locally bound and broker-denied in later dynamic evidence | other broker-authorized names    |
+| Dimension           | Proven evidence                                                                                                        | Accepted, not yet validated here |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Workload identity   | `gce` (GCE metadata)                                                                                                   | `cursor`                         |
+| Workspace OS / arch | Linux `amd64`                                                                                                          | Linux `arm64`                    |
+| PADE version        | `v0.3.0` static Experiment 001; `v0.4.1` later dynamic module-managed path; `v0.4.2` GCE/broker authorize/deny dogfood | other PADE releases              |
+| Capability          | `github.repo.read` authorized; `github.repo.write` locally bound and broker-denied in later dynamic evidence           | other broker-authorized names    |
 
 Accepting `broker_identity = "cursor"` reflects what PADE supports; it does not mean a Cursor-on-Coder path has been validated.
 
-## PADE v0.4.1 upgrade validation
+## PADE v0.4.2 default
 
-See [the GCE v0.4.1 follow-up runbook](../../experiments/001-gce-broker/v041-followup.md) for the still-unrepeated **Experiment 001-specific static smoke**. Separately, [`rc-pade` Experiment 014](https://github.com/After-Certainty/rc-pade/tree/main/experiments/014-signed-validation-handoff) recorded a live PADE v0.4.1 GCE/Coder path using this module's dynamic, module-managed bindings.
+The module's **default** PADE Consumer release is **`v0.4.2`** (security-only Go /
+`net/http` MaxBytesReader bump). Consumer-side Experiment 003 dogfood proved
+authorize/deny against the GCE broker with this pin. Published Registry package
+`1.0.0` still ships default `v0.4.1` until a subsequent Registry republish.
 
-The module's **default** PADE release is v0.4.1. Existing templates that explicitly
-set `pade_version = "v0.3.0"` or `"v0.4.0"` remain pinned until the template
-owner changes that input. This module does not automatically update running
-workspaces or reconfigure Cloud Run.
+Existing templates that explicitly set `pade_version = "v0.3.0"`, `"v0.4.0"`, or
+`"v0.4.1"` remain pinned until the template owner changes that input. This
+module does not automatically update running workspaces or reconfigure Cloud Run.
+
+See [the GCE v0.4.1 follow-up runbook](../../experiments/001-gce-broker/v041-followup.md)
+for the still-unrepeated **Experiment 001-specific static smoke**. Separately,
+[`rc-pade` Experiment 014](https://github.com/After-Certainty/rc-pade/tree/main/experiments/014-signed-validation-handoff)
+recorded a live PADE v0.4.1 GCE/Coder path using this module's dynamic,
+module-managed bindings.
 
 After updating the Coder template and the GCE-backed workspace, run the
 existing manual smoke test from a fresh Coder workspace shell:
 
 ```bash
 pade --version
-PADE_CODER_EXPECTED_VERSION=v0.4.1 bash experiments/001-gce-broker/run.sh
+PADE_CODER_EXPECTED_VERSION=v0.4.2 bash experiments/001-gce-broker/run.sh
 ```
 
 The script checks GCE metadata workload identity and broker-mediated
 `github.repo.read` against the configured endpoint. Do not log ID tokens
-or provider credentials. Record any new v0.4.1 result separately from the
+or provider credentials. Record any new result separately from the
 original 2026-10-06 Experiment 001 evidence. GitHub Actions tests installation
 and Terraform bindings only; it has no authenticated GCE workload identity.
 
@@ -147,7 +155,7 @@ module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
   version             = "1.0.0"
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  pade_version        = "v0.4.2"
   broker_endpoint     = "https://pade-broker.example.com"
   broker_audience     = "pade-broker"
   broker_identity     = "gce"
