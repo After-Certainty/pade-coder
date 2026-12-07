@@ -198,9 +198,7 @@ describe("rc-pade", () => {
       "utf8",
     );
     expect(renderedInstaller(instance.script)).toBe(
-      template
-        .replace("${RC_PADE_VERSION}", "v0.1.0")
-        .replaceAll("$${", "${"),
+      template.replace("${RC_PADE_VERSION}", "v0.1.0").replaceAll("$${", "${"),
     );
 
     const result = await run();
