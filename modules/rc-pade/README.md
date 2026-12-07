@@ -55,7 +55,10 @@ coder exp sync want <self> ${join(" ", module.rc_pade.scripts)}
 ```
 
 Restart-safe installs skip re-download when the cached artifact digest still
-matches the release checksum for the selected architecture.
+matches and the cached binary still reports the expected version. Damaged or
+wrong-version caches are reinstalled. Staged candidates are validated before
+cache promotion so failed updates leave any previous working installation in
+place.
 
 ## Outputs
 

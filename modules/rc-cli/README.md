@@ -35,27 +35,34 @@ On workspace start, the module:
 
 1. selects the Linux `amd64` or `arm64` release for the workspace architecture;
 2. downloads the release `SHA256SUMS` and verifies the selected archive;
-3. installs `rc` under a restart-safe release cache and links `~/.local/bin/rc`;
-4. adds `~/.local/bin` to `PATH` in normal shell startup files;
-5. runs `rc --version` to confirm the install.
+3. validates the staged executable before promoting the release cache;
+4. installs `rc` under a restart-safe release cache and links `~/.local/bin/rc`;
+5. adds `~/.local/bin` to `PATH` in normal shell startup files;
+6. runs `rc --version` to confirm the install.
 
-Coder script lifecycle, synchronization, and logs are handled by `coder-utils`.
-It materializes the installer at
-`~/.coder-modules/after-certainty/rc-cli/scripts/install.sh` and writes its
-output to `~/.coder-modules/after-certainty/rc-cli/logs/install.log`.
+The module uses a non-blocking `coder_script` (login is not blocked) and
+materializes the installer at
+`~/.coder-modules/after-certainty/rc-cli/scripts/install.sh`, writing output to
+`~/.coder-modules/after-certainty/rc-cli/logs/install.log`.
 
-`coder-utils` does not block login while installation runs. Dependent Coder
-scripts can use `coder exp sync want <self> ${join(" ", module.rc_cli.scripts)}`
-to wait for the install pipeline.
+Installation sync completes **only after** checksum verification and version
+checks succeed. A failed install skips sync completion so dependents waiting on
+`module.rc_cli.scripts` remain fail-closed:
+
+```bash
+coder exp sync want <self> ${join(" ", module.rc_cli.scripts)}
+```
 
 Restart-safe installs skip re-download when the cached artifact digest still
-matches the release checksum for the selected architecture.
+matches and the cached binary still reports the expected version. Damaged or
+wrong-version caches are reinstalled. Failed updates leave any previous working
+installation in place.
 
 ## Outputs
 
 - `rc_version`: normalized release tag (for example `v0.6.3`)
 - `executable_path`: `~/.local/bin/rc`
-- `scripts`: Coder synchronization names from `coder-utils`
+- `scripts`: Coder synchronization names that complete only after successful install
 
 ## Boundaries
 

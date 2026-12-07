@@ -28,21 +28,47 @@ variable "rc_version" {
 locals {
   rc_version     = startswith(var.rc_version, "v") ? var.rc_version : "v${var.rc_version}"
   rc_version_raw = trimprefix(local.rc_version, "v")
+  sync_name      = "after-certainty-rc-cli-install"
+  module_dir     = "$HOME/.coder-modules/after-certainty/rc-cli"
 
-  install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
+  # Direct coder_script (not coder-utils) so sync completes only after a
+  # successful checksum-verified install. Dependents waiting on scripts stay
+  # fail-closed when download/checksum/version validation fails.
+  install_body = templatefile("${path.module}/scripts/install.sh.tftpl", {
     RC_VERSION     = local.rc_version
     RC_VERSION_RAW = local.rc_version_raw
   })
+
+  install_script = <<-EOT
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    MODULE_DIR="${local.module_dir}"
+    SYNC_NAME="${local.sync_name}"
+    mkdir -p "$MODULE_DIR/scripts" "$MODULE_DIR/logs"
+
+    cleanup() {
+      local status=$?
+      if (( status != 0 )); then
+        printf 'rc-cli-coder: sync_complete_skipped_after_failure\n'
+      fi
+    }
+    trap cleanup EXIT
+
+    coder exp sync start "$SYNC_NAME"
+    echo -n '${base64encode(local.install_body)}' | base64 -d > "$MODULE_DIR/scripts/install.sh"
+    chmod +x "$MODULE_DIR/scripts/install.sh"
+    "$MODULE_DIR/scripts/install.sh" 2>&1 | tee "$MODULE_DIR/logs/install.log"
+    coder exp sync complete "$SYNC_NAME"
+  EOT
 }
 
-module "coder_utils" {
-  source  = "registry.coder.com/coder/coder-utils/coder"
-  version = "0.0.2"
-
-  agent_id            = var.agent_id
-  module_directory    = "$HOME/.coder-modules/after-certainty/rc-cli"
-  display_name_prefix = "RC CLI"
-  install_script      = local.install_script
+resource "coder_script" "install" {
+  agent_id           = var.agent_id
+  display_name       = "RC CLI Install"
+  script             = local.install_script
+  run_on_start       = true
+  start_blocks_login = false
 }
 
 output "rc_version" {
@@ -56,6 +82,6 @@ output "executable_path" {
 }
 
 output "scripts" {
-  description = "Ordered list of coder exp sync names produced by this module, in run order."
-  value       = module.coder_utils.scripts
+  description = "Coder synchronization names that complete only after checksum-verified rc-cli installation succeeds."
+  value       = [local.sync_name]
 }

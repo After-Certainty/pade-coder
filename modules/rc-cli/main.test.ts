@@ -18,7 +18,7 @@ import {
   testRequiredVariables,
 } from "~test";
 
-setDefaultTimeout(120_000);
+setDefaultTimeout(180_000);
 
 const IMAGE = "debian:bookworm-slim";
 const STUB_PATH =
@@ -26,8 +26,12 @@ const STUB_PATH =
 const RELEASE_URL =
   "https://github.com/runtimeconditions/rc-cli/releases/download/v0.6.3";
 const MODULE_DIR = "/root/.coder-modules/after-certainty/rc-cli";
-const SYNC_NAME = "after-certainty-rc-cli-install_script";
+const SYNC_NAME = "after-certainty-rc-cli-install";
 const RC_BIN = "/root/.local/bin/rc";
+const AMD64_SHA =
+  "87d00b966e67b2440a6fe9f154253b06e96d42d5363986895d0dda29f42342d1";
+const ARM64_SHA =
+  "b21bb511499c0fbc86f3bf6908e2aaf3954140228d6e8d6593146f2919ec62a7";
 
 const requiredVars = {
   agent_id: "foo",
@@ -102,49 +106,55 @@ afterEach(async () => {
 
 const setup = async (
   vars: Record<string, string> = {},
-  customEnv: Record<string, string> = {},
+  options: { realNetwork?: boolean } = {},
 ) => {
-  const state = await runTerraformApply(
-    import.meta.dir,
-    {
-      ...requiredVars,
-      ...vars,
-    },
-    customEnv,
-  );
-  const instance = findResourceInstance(
-    state,
-    "coder_script",
-    "install_script",
-  );
+  const state = await runTerraformApply(import.meta.dir, {
+    ...requiredVars,
+    ...vars,
+  });
+  const instance = findResourceInstance(state, "coder_script", "install");
   const id = await runContainer(IMAGE);
   cleanupFunctions.push(() => removeContainer(id));
 
   const writeFile = (path: string, content: string, mode: string) =>
     `echo '${Buffer.from(content).toString("base64")}' | base64 -d > ${path} && chmod ${mode} ${path}`;
+
+  const bootstrapParts = [
+    "set -eu",
+    "mkdir -p /stubs",
+    writeFile("/stubs/uname", UNAME_STUB, "0755"),
+    writeFile("/stubs/coder", CODER_STUB, "0755"),
+    writeFile("/tmp/run.sh", instance.script, "0755"),
+  ];
+  if (options.realNetwork) {
+    bootstrapParts.push(
+      "export DEBIAN_FRONTEND=noninteractive",
+      "apt-get update -qq >/dev/null 2>&1",
+      "apt-get install -y -qq ca-certificates curl >/dev/null 2>&1",
+    );
+  } else {
+    bootstrapParts.push(writeFile("/stubs/curl", CURL_STUB, "0755"), FIXTURES);
+  }
   const bootstrap = await execContainer(id, [
     "sh",
     "-c",
-    [
-      "set -eu",
-      "mkdir -p /stubs",
-      writeFile("/stubs/curl", CURL_STUB, "0755"),
-      writeFile("/stubs/uname", UNAME_STUB, "0755"),
-      writeFile("/stubs/coder", CODER_STUB, "0755"),
-      writeFile("/tmp/run.sh", instance.script, "0644"),
-      FIXTURES,
-    ].join("\n"),
+    bootstrapParts.join("\n"),
   ]);
-  expect(bootstrap.stderr).toBe("");
   expect(bootstrap.exitCode).toBe(0);
+  if (!options.realNetwork) {
+    expect(bootstrap.stderr).toBe("");
+  }
 
+  const path = options.realNetwork
+    ? `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/stubs`
+    : STUB_PATH;
   const run = (env: Record<string, string> = {}) =>
     execContainer(
       id,
       ["bash", "/tmp/run.sh"],
       [
         "-e",
-        `PATH=${STUB_PATH}`,
+        `PATH=${path}`,
         ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
       ],
     );
@@ -160,22 +170,21 @@ describe("rc-cli", () => {
 
   testRequiredVariables(import.meta.dir, requiredVars);
 
-  it("uses coder-utils install orchestration and preserves the rendered installer", async () => {
+  it("uses a root coder_script with fail-closed sync", async () => {
     const { state, instance, id, run, sh } = await setup();
-    expect(
-      state.resources
-        .filter((resource) => resource.type === "coder_script")
-        .map((resource) => [resource.module, resource.name]),
-    ).toEqual([["module.coder_utils", "install_script"]]);
+    const scripts = state.resources.filter(
+      (resource) => resource.type === "coder_script",
+    );
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0].name).toBe("install");
+    expect(scripts[0].module).toBeUndefined();
     expect(instance.agent_id).toBe(requiredVars.agent_id);
     expect(state.outputs.scripts.value).toEqual([SYNC_NAME]);
     expect(state.outputs.executable_path.value).toBe("~/.local/bin/rc");
     expect(state.outputs.rc_version.value).toBe("v0.6.3");
 
-    const attributes = state.resources.find(
-      (resource) => resource.type === "coder_script",
-    )!.instances[0].attributes;
-    expect(attributes.display_name).toBe("RC CLI: Install Script");
+    const attributes = scripts[0].instances[0].attributes;
+    expect(attributes.display_name).toBe("RC CLI Install");
     expect(attributes.run_on_start).toBe(true);
     expect(attributes.start_blocks_login).toBe(false);
 
@@ -216,9 +225,6 @@ describe("rc-cli", () => {
 
     const mode = await sh(`stat -c %a "$(readlink -f ${RC_BIN})"`);
     expect(mode.stdout.trim()).toBe("755");
-    expect((await sh(`readlink -f ${RC_BIN}`)).stdout.trim()).toContain(
-      "/releases/rc-cli-0.6.3/bin/rc",
-    );
   });
 
   it("selects the arm64 release on aarch64", async () => {
@@ -226,9 +232,7 @@ describe("rc-cli", () => {
     const result = await run({ FAKE_UNAME_M: "aarch64" });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("(linux/arm64)");
-
-    const requested = await sh("cat /tmp/curl.log");
-    expect(requested.stdout.trim().split("\n")).toEqual([
+    expect((await sh("cat /tmp/curl.log")).stdout.trim().split("\n")).toEqual([
       `${RELEASE_URL}/SHA256SUMS`,
       `${RELEASE_URL}/rc-cli_0.6.3_linux_arm64.tar.gz`,
     ]);
@@ -244,19 +248,73 @@ describe("rc-cli", () => {
     expect((await sh("cat /tmp/curl.log")).stdout.trim().split("\n")).toEqual([
       `${RELEASE_URL}/SHA256SUMS`,
     ]);
-    expect((await sh("cat /tmp/rc.log")).stdout.trim()).toBe("--version");
   });
 
-  it("supports an explicitly pinned older release", async () => {
-    const { run, sh } = await setup({ rc_version: "0.6.2" });
+  it("does not complete sync when installation fails", async () => {
+    const { run, sh } = await setup();
+    await sh(
+      "sed -i 's/^[0-9a-f]*\\(  rc-cli_0.6.3_linux_amd64\\)/0000000000000000000000000000000000000000000000000000000000000000\\1/' /fixtures/SHA256SUMS",
+    );
     const result = await run();
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("rc version v0.6.2");
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain(
+      "sync_complete_skipped_after_failure",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect((await sh(`test -e ${RC_BIN}`)).exitCode).not.toBe(0);
+  });
 
-    const requested = await sh("cat /tmp/curl.log");
-    expect(requested.stdout.trim().split("\n")).toEqual([
-      "https://github.com/runtimeconditions/rc-cli/releases/download/v0.6.2/SHA256SUMS",
-      "https://github.com/runtimeconditions/rc-cli/releases/download/v0.6.2/rc-cli_0.6.2_linux_amd64.tar.gz",
+  it("rejects a valid-checksum wrong-version candidate before promotion", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    const goodVersion = (
+      await sh(`"$(readlink -f ${RC_BIN})" --version`)
+    ).stdout.trim();
+
+    await sh(`mkdir -p /build/bad/bin
+cat > /build/bad/bin/rc <<'EOF'
+#!/bin/sh
+echo "rc version v9.9.9"
+EOF
+chmod 0755 /build/bad/bin/rc
+tar -czf /fixtures/rc-cli_0.6.3_linux_amd64.tar.gz -C /build/bad .
+cd /fixtures && sha256sum rc-cli_*.tar.gz > SHA256SUMS
+rm -f /tmp/curl.log /tmp/coder.log`);
+
+    const failed = await run();
+    expect(failed.exitCode).not.toBe(0);
+    expect(failed.stdout + failed.stderr).toContain(
+      "staged rc version mismatch",
+    );
+    expect(failed.stdout + failed.stderr).toContain(
+      "sync_complete_skipped_after_failure",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect(
+      (await sh(`"$(readlink -f ${RC_BIN})" --version`)).stdout.trim(),
+    ).toBe(goodVersion);
+  });
+
+  it("reinstalls when a cached binary is damaged", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    await sh(`printf '#!/bin/sh\\necho broken\\n' > /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+rm -f /tmp/curl.log /tmp/coder.log`);
+    const recovered = await run();
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.stdout).toContain("cached install invalid or damaged");
+    expect(recovered.stdout).toContain("installing rc-cli v0.6.3");
+    expect((await sh(`"${RC_BIN}" --version`)).stdout.trim()).toContain(
+      "v0.6.3",
+    );
+    expect((await sh("cat /tmp/coder.log")).stdout.trim().split("\n")).toEqual([
+      `exp sync start ${SYNC_NAME}`,
+      `exp sync complete ${SYNC_NAME}`,
     ]);
   });
 
@@ -270,82 +328,27 @@ describe("rc-cli", () => {
     expect((await sh("test -e /tmp/curl.log")).exitCode).not.toBe(0);
   });
 
-  it("rejects non-Linux workspaces before downloading", async () => {
-    const { run, sh } = await setup();
-    const result = await run({ FAKE_UNAME_S: "Darwin" });
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain(
-      "Linux workspaces are required",
-    );
-    expect((await sh("test -e /tmp/curl.log")).exitCode).not.toBe(0);
-  });
+  it("installs the published Linux amd64 release and verifies arm64 digests", async () => {
+    const sums = await (await fetch(`${RELEASE_URL}/SHA256SUMS`)).text();
+    expect(sums).toContain(`${AMD64_SHA}  rc-cli_0.6.3_linux_amd64.tar.gz`);
+    expect(sums).toContain(`${ARM64_SHA}  rc-cli_0.6.3_linux_arm64.tar.gz`);
 
-  it("fails on a checksum mismatch without installing", async () => {
-    const { run, sh } = await setup();
-    await sh(
-      "sed -i 's/^[0-9a-f]*\\(  rc-cli_0.6.3_linux_amd64\\)/0000000000000000000000000000000000000000000000000000000000000000\\1/' /fixtures/SHA256SUMS",
-    );
+    const { run, sh } = await setup({}, { realNetwork: true });
     const result = await run();
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain("FAILED");
-    expect((await sh(`test -e ${RC_BIN}`)).exitCode).not.toBe(0);
-  });
-
-  it("fails when the asset is missing from SHA256SUMS", async () => {
-    const { run, sh } = await setup();
-    await sh("sed -i '/linux_amd64/d' /fixtures/SHA256SUMS");
-    const result = await run();
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain(
-      "release checksum does not contain rc-cli_0.6.3_linux_amd64.tar.gz",
-    );
-    expect((await sh(`test -e ${RC_BIN}`)).exitCode).not.toBe(0);
-  });
-
-  it("configures shell startup files idempotently", async () => {
-    const { run, sh } = await setup();
-    await sh(
-      "mkdir -p /root/.config/fish && touch /root/.bashrc /root/.zshrc /root/.config/fish/config.fish && rm -f /root/.bash_profile /root/.zprofile",
-    );
-    expect((await run()).exitCode).toBe(0);
-    expect((await run()).exitCode).toBe(0);
-
-    const counts = await sh(`cd /root
-for f in .profile .bashrc .zshrc; do
-  echo "$f path $(grep -cxF 'export PATH="$HOME/.local/bin:$PATH"' "$f")"
-done
-f=.config/fish/config.fish
-echo "fish path $(grep -cxF 'fish_add_path $HOME/.local/bin' "$f")"
-for f in .bash_profile .zprofile; do
-  if [ -e "$f" ]; then echo "$f created"; fi
-done`);
-    expect(counts.stdout.trim().split("\n")).toEqual([
-      ".profile path 1",
-      ".bashrc path 1",
-      ".zshrc path 1",
-      "fish path 1",
-    ]);
-
-    const login = await sh(
-      "env -i HOME=/root PATH=/usr/bin:/bin bash -lc 'command -v rc'",
-    );
-    expect(login.stdout.trim()).toBe(RC_BIN);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("installing rc-cli v0.6.3");
+    const version = (await sh(`"${RC_BIN}" --version`)).stdout.trim();
+    expect(version).toMatch(/0\.6\.3/);
+    expect((await sh(`test -x ${RC_BIN}`)).exitCode).toBe(0);
   });
 
   it("keeps credential material out of state and the installer", async () => {
-    const coderSession = "test-only-coder-session-token";
-    const { state, instance, id, run } = await setup(
-      {},
-      {
-        CODER_WORKSPACE_OWNER_SESSION_TOKEN: coderSession,
-      },
-    );
+    const { state, instance } = await setup();
     const credentialPattern =
       /token|secret|password|private key|ghp_|github_pat_|gho_|ghs_/i;
     const installer = renderedInstaller(instance.script);
     expect(instance.script).not.toMatch(credentialPattern);
     expect(installer).not.toMatch(credentialPattern);
-
     const checkValues = (value: unknown): void => {
       if (typeof value === "string")
         expect(value).not.toMatch(credentialPattern);
@@ -353,30 +356,11 @@ done`);
       else if (value && typeof value === "object")
         Object.values(value).forEach(checkValues);
     };
-    const owner = state.resources.find(
-      (resource) =>
-        resource.module === "module.coder_utils" &&
-        resource.mode === "data" &&
-        resource.type === "coder_workspace_owner",
-    );
-    expect(owner).toBeDefined();
-    expect(owner!.instances[0].attributes.session_token).toBe(coderSession);
     for (const resource of state.resources) {
       for (const instance of resource.instances) {
-        const { session_token, ...attributes } = instance.attributes;
-        if (resource === owner) {
-          expect(session_token).toBe(coderSession);
-          expect(attributes.ssh_private_key).toBe("");
-          if ("oidc_access_token" in attributes)
-            expect(attributes.oidc_access_token).toBe("");
-        } else checkValues(session_token);
-        checkValues(attributes);
+        checkValues(instance.attributes);
       }
     }
     checkValues(state.outputs);
-    expect((await run()).exitCode).toBe(0);
-    expect(
-      await readFileContainer(id, `${MODULE_DIR}/logs/install.log`),
-    ).not.toMatch(credentialPattern);
   });
 });

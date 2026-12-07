@@ -115,7 +115,8 @@ type JsonValue =
   | { [key: string]: JsonValue };
 
 type TerraformStateResource = {
-  module: string;
+  // Root-module resources omit this field in Terraform state JSON.
+  module?: string;
   mode: string;
   type: string;
   name: string;

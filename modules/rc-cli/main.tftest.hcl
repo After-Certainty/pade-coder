@@ -18,18 +18,23 @@ run "defaults" {
   }
 
   assert {
-    condition     = output.scripts == ["after-certainty-rc-cli-install_script"]
+    condition     = output.scripts == ["after-certainty-rc-cli-install"]
     error_message = "only the install synchronization name should be exposed"
   }
 
   assert {
-    condition     = strcontains(local.install_script, "RC_VERSION='v0.6.3'")
+    condition     = strcontains(local.install_body, "RC_VERSION='v0.6.3'")
     error_message = "installer should be rendered with the normalized rc-cli version"
   }
 
   assert {
-    condition     = strcontains(local.install_script, "RC_VERSION_RAW='0.6.3'")
+    condition     = strcontains(local.install_body, "RC_VERSION_RAW='0.6.3'")
     error_message = "installer should receive the raw version for asset naming"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, "after-certainty-rc-cli-install")
+    error_message = "wrapper should use the fail-closed install sync name"
   }
 }
 
@@ -46,7 +51,7 @@ run "version_normalization" {
   }
 
   assert {
-    condition     = strcontains(local.install_script, "RC_VERSION='v0.6.3'")
+    condition     = strcontains(local.install_body, "RC_VERSION='v0.6.3'")
     error_message = "installer should receive the normalized version"
   }
 }
@@ -80,7 +85,7 @@ run "no_credential_material" {
   assert {
     condition = !can(regex(
       "(?i)(token|secret|password|private key|ghp_|github_pat_|gho_|ghs_)",
-      local.install_script,
+      "${local.install_body}\n${local.install_script}",
     ))
     error_message = "installer must not contain credential material"
   }

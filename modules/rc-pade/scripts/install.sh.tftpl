@@ -16,6 +16,17 @@ say() {
   echo "rc-pade-coder: $*"
 }
 
+version_matches() {
+  local bin="$1"
+  local out
+  [[ -x "$bin" ]] || return 1
+  out="$("$bin" --version 2>/dev/null || true)"
+  case "$out" in
+    *"$RC_PADE_VERSION"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 for command in curl tar sha256sum awk find; do
   command -v "$command" > /dev/null 2>&1 || die "required command not found: $command"
 done
@@ -51,9 +62,12 @@ expected_sha="$(awk '{ print $1 }' "$tmp/SHA256SUMS.asset")"
 
 skip_download=0
 if [[ -x "$RELEASE_DIR/rc-pade" && -f "$RELEASE_DIR/.artifact-sha256" ]] \
-  && [[ "$(cat "$RELEASE_DIR/.artifact-sha256")" == "$expected_sha" ]]; then
+  && [[ "$(cat "$RELEASE_DIR/.artifact-sha256")" == "$expected_sha" ]] \
+  && version_matches "$RELEASE_DIR/rc-pade"; then
   say "already installed (artifact=$asset digest=$expected_sha)"
   skip_download=1
+elif [[ -e "$RELEASE_DIR" ]]; then
+  say "cached install invalid or damaged; reinstalling"
 fi
 
 if [[ "$skip_download" -eq 0 ]]; then
@@ -72,14 +86,25 @@ if [[ "$skip_download" -eq 0 ]]; then
   mkdir -p "$stage"
   cp "$rc_pade_binary" "$stage/rc-pade"
   chmod 0755 "$stage/rc-pade"
+
+  # Validate the staged candidate before recording cache success or replacing
+  # any previous working installation.
+  version_matches "$stage/rc-pade" \
+    || die "staged rc-pade version mismatch want=$RC_PADE_VERSION got=$("$stage/rc-pade" --version 2>/dev/null || true)"
   printf '%s\n' "$expected_sha" > "$stage/.artifact-sha256"
 
-  rm -rf "$RELEASE_DIR"
+  if [[ -e "$RELEASE_DIR" ]]; then
+    rm -rf "$RELEASE_DIR.old"
+    mv "$RELEASE_DIR" "$RELEASE_DIR.old"
+  fi
   mv "$stage" "$RELEASE_DIR"
+  rm -rf "$RELEASE_DIR.old"
 fi
 
 ln -sfn "$RELEASE_DIR/rc-pade" "$RC_PADE_BIN"
 [[ -x "$RC_PADE_BIN" ]] || die "rc-pade missing or not executable at $RC_PADE_BIN"
+version_matches "$RC_PADE_BIN" \
+  || die "rc-pade version mismatch want=$RC_PADE_VERSION got=$("$RC_PADE_BIN" --version 2>/dev/null || true)"
 
 add_shell_exports() {
   profile="$1"
@@ -101,16 +126,7 @@ if [ -f "$HOME/.config/fish/config.fish" ]; then
 fi
 
 export PATH="$INSTALL_DIR:$PATH"
-
-version_out="$("$RC_PADE_BIN" --version)"
-say "rc_pade_version_output=$version_out"
-case "$version_out" in
-  *"$RC_PADE_VERSION"*) ;;
-  *)
-    die "rc-pade version mismatch want=$RC_PADE_VERSION got=$version_out"
-    ;;
-esac
-
+say "rc_pade_version_output=$("$RC_PADE_BIN" --version)"
 help_out="$("$RC_PADE_BIN" bind --help 2>&1 | head -n 5 | tr '\n' '|' || true)"
 say "rc_pade_help_bind=$help_out"
 say "installed $RC_PADE_BIN"
