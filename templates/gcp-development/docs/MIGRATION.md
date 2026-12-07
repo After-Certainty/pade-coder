@@ -48,10 +48,10 @@ Do not rewrite those archives to match this operational template.
 
 ## Compatibility notes
 
-- PADE Consumer is pinned to **`v0.4.2`** in this template (security-only bump vs Exp016's live-proven `v0.4.1`). The published Registry module default remains `v0.4.1` until a later Registry republish. Live GCE/broker re-proof with `v0.4.2` is an Experiment 003 acceptance gate.
+- PADE Consumer is pinned to **`v0.4.2`** in this template (security-only bump vs Exp016's live-proven `v0.4.1`). The published Registry module default remains `v0.4.1` until a later Registry republish. Consumer-side dogfood on 2026-12-06 proved authorize/deny with `v0.4.2`; Experiment 003 still has open gates (see below).
 - `broker_identity = "gce"` is unchanged.
 - Broker authorization and production broker deployment are out of scope; do not change them from this template.
 - Persistent disks from old workspaces are not migrated automatically; clone data explicitly if needed.
 - JetBrains modules are intentionally omitted; install locally or add a Registry module if required.
 - Do not delete a workspace expecting the boot disk to remain; export first if you need the data.
-- See [Experiment 003](../../../experiments/003-published-toolchain-integration/README.md) for the published-toolchain checkpoint and deferred live gates.
+- See [Experiment 003](../../../experiments/003-published-toolchain-integration/README.md) for the published-toolchain live acceptance checkpoint and remaining open gates (fresh trusted-RC create, live corrupted-signature rejection, allowlist/unsupported-demand distinction, full credential-safe probes).
