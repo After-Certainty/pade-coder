@@ -10,13 +10,17 @@ EVIDENCE_RUN_MD="${EVIDENCE_RUN_MD:-$EVIDENCE_DIR/RUN.md}"
 EVIDENCE_BUF="${EVIDENCE_BUF:-$EVIDENCE_DIR/.RUN.buf.md}"
 
 evidence_init() {
+  local tpl ws
+  tpl="$(owned_get ACCEPTANCE_TEMPLATE_NAME 2>/dev/null || true)"
+  ws="$(owned_get ACCEPTANCE_WORKSPACE 2>/dev/null || true)"
   mkdir -p "$EVIDENCE_DIR"
   cat >"$EVIDENCE_BUF" <<EOF
 # Experiment 003 Final Live Acceptance — Evidence
 
 - UTC start: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 - Host: local Mac harness via authenticated Coder CLI
-- Acceptance template: \`$ACCEPTANCE_TEMPLATE_NAME\` (isolated; \`gcp-development\` untouched)
+- Acceptance template: \`${tpl:-pending-allocation}\` (per-run unique; \`gcp-development\` untouched)
+- Acceptance workspace: \`${ws:-pending-allocation}\` (per-run unique; \`gcp-dev\` untouched)
 - Protected workspace: \`gcp-dev\` must remain untouched
 
 ## Component pins (expected)
@@ -84,6 +88,8 @@ evidence_capture_remote() {
 evidence_finalize() {
   local status="$1"
   local ws="${2:-}"
+  local tpl
+  tpl="$(owned_get ACCEPTANCE_TEMPLATE_NAME 2>/dev/null || true)"
   mkdir -p "$EVIDENCE_DIR"
   [[ -f "$EVIDENCE_BUF" ]] || evidence_init
   {
@@ -92,6 +98,18 @@ evidence_finalize() {
     printf -- '- UTC end: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     if [[ -n "$ws" ]]; then
       printf -- '- Acceptance workspace under test: `%s`\n' "$ws"
+    fi
+    if [[ -n "$tpl" ]]; then
+      printf -- '- Acceptance template under test: `%s`\n' "$tpl"
+    fi
+    printf -- '- Cleanup result: `%s`\n' "${CLEANUP_RESULT:-not_run}"
+    if [[ -n "${CLEANUP_DETAIL:-}" ]]; then
+      printf -- '- Cleanup detail: `%s`\n' "$CLEANUP_DETAIL"
+    fi
+    if [[ "${CLEANUP_RESULT:-}" == "ok" || "${CLEANUP_RESULT:-}" == "ok_noop" ]]; then
+      printf -- '- Ownership manifest: cleared after verified deletion\n'
+    else
+      printf -- '- Ownership manifest: retained at `owned-resources.env` for safe retry when cleanup is unverified\n'
     fi
     printf -- '- Protected resources: `gcp-dev` / `gcp-development` were never targeted by harness cleanup or mutation.\n'
   } >>"$EVIDENCE_BUF"

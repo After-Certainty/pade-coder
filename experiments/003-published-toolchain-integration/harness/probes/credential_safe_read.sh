@@ -6,7 +6,8 @@
 # - Fixed allowlisted origin https://api.github.com
 # - curl -q, --proto '=https', --max-redirs 0
 # - Token via 0600 header file (-H @file), never argv
-# - Clean up header file; never print credentials; never call ambient gh
+# - Child installs EXIT/INT/TERM trap before creating temp credential material
+# - Never print credentials; never call ambient gh
 set -euo pipefail
 
 die() { echo "credential_safe_read: $*" >&2; exit 1; }
@@ -15,6 +16,11 @@ TARGET_REPO="${PADE_CODER_TARGET_REPO:-After-Certainty/after-certainty}"
 SESSION="${PADE_SESSION:-$HOME/.config/pade/rc-downstream/development-session.yaml}"
 BINDINGS="${PADE_BINDINGS:-$HOME/.config/pade/coder-bindings.yaml}"
 ORIGIN="https://api.github.com"
+
+# Validate owner/repo before any credential material exists.
+[[ "$TARGET_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] \
+  || die "invalid TARGET_REPO syntax (expected owner/repo): refusing"
+[[ "$ORIGIN" == "https://api.github.com" ]] || die "refusing non-allowlisted origin"
 
 command -v pade >/dev/null || die "pade missing"
 command -v curl >/dev/null || die "curl missing"
@@ -26,65 +32,75 @@ pade_v="$(pade --version)"
 
 pade validate -f "$SESSION" >/dev/null
 
-# Refuse non-allowlisted origins before any credential material exists.
-[[ "$ORIGIN" == "https://api.github.com" ]] || die "refusing non-allowlisted origin"
-
-HDR=""
-cleanup() {
-  if [[ -n "${HDR:-}" && -e "$HDR" ]]; then
-    rm -f "$HDR"
-  fi
-}
-trap cleanup EXIT
-
-# Clear ambient provider credentials for the entire pade exec tree.
+# Child receives TARGET_REPO as $1 (never interpolate into bash -c source).
+# Cleanup trap lives inside the child before any tempfile is created.
 set +e
 out="$(
   env -u GITHUB_TOKEN -u GH_TOKEN \
     pade exec -f "$SESSION" --bindings "$BINDINGS" \
       --capability github.repo.read --quiet -- \
-      bash -eu -c '
-        set -euo pipefail
-        ORIGIN="https://api.github.com"
-        TARGET_REPO="'"$TARGET_REPO"'"
-        test -n "${GITHUB_TOKEN:-}" || { echo "NO_MATERIAL" >&2; exit 2; }
-        # Never call ambient gh.
-        if command -v gh >/dev/null 2>&1; then
-          : # present is fine; must not be used
-        fi
-        HDR="$(mktemp)"
-        chmod 0600 "$HDR"
-        # Write Authorization header only into the tempfile; never echo token.
-        printf "Authorization: Bearer %s\n" "$GITHUB_TOKEN" >"$HDR"
-        # Drop token from this shell environment before curl.
-        unset GITHUB_TOKEN GH_TOKEN
-        code="$(
-          env -u GITHUB_TOKEN -u GH_TOKEN \
-            curl -q -sS -o /tmp/exp003-gh-read.body -w "%{http_code}" \
-              --proto "=https" --max-redirs 0 \
-              -H @"$HDR" \
-              -H "Accept: application/vnd.github+json" \
-              "$ORIGIN/repos/$TARGET_REPO"
-        )"
-        rm -f "$HDR"
-        if [[ "$code" != "200" ]]; then
-          echo "HTTP_$code" >&2
-          exit 1
-        fi
-        grep -q "\"full_name\": \"$TARGET_REPO\"" /tmp/exp003-gh-read.body \
-          || { echo "REPO_MISMATCH" >&2; exit 1; }
-        rm -f /tmp/exp003-gh-read.body
-        echo "READ_OK"
-      '
+      bash -eu -s -- "$TARGET_REPO" <<'CHILD'
+set -euo pipefail
+TARGET_REPO="$1"
+ORIGIN="https://api.github.com"
+[[ "$TARGET_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || {
+  echo "BAD_REPO" >&2
+  exit 2
+}
+[[ "$ORIGIN" == "https://api.github.com" ]] || {
+  echo "BAD_ORIGIN" >&2
+  exit 2
+}
+
+WORKDIR=""
+cleanup_child() {
+  if [[ -n "${WORKDIR:-}" && -d "$WORKDIR" ]]; then
+    rm -rf "$WORKDIR"
+  fi
+}
+trap cleanup_child EXIT INT TERM
+
+test -n "${GITHUB_TOKEN:-}" || { echo "NO_MATERIAL" >&2; exit 2; }
+
+umask 077
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/exp003-cred.XXXXXX")"
+chmod 0700 "$WORKDIR"
+HDR="$WORKDIR/auth.hdr"
+BODY="$WORKDIR/body.json"
+
+# Write Authorization header only into the tempfile; never echo token.
+printf "Authorization: Bearer %s\n" "$GITHUB_TOKEN" >"$HDR"
+chmod 0600 "$HDR"
+# Drop token from this shell environment before curl.
+unset GITHUB_TOKEN GH_TOKEN
+
+code="$(
+  env -u GITHUB_TOKEN -u GH_TOKEN \
+    curl -q -sS -o "$BODY" -w "%{http_code}" \
+      --proto "=https" --max-redirs 0 \
+      -H @"$HDR" \
+      -H "Accept: application/vnd.github+json" \
+      "$ORIGIN/repos/$TARGET_REPO"
+)"
+# Scrub header immediately after use (trap also removes WORKDIR).
+rm -f "$HDR"
+
+if [[ "$code" != "200" ]]; then
+  echo "HTTP_$code" >&2
+  exit 1
+fi
+grep -q "\"full_name\": \"$TARGET_REPO\"" "$BODY" \
+  || { echo "REPO_MISMATCH" >&2; exit 1; }
+echo "READ_OK"
+CHILD
 )"
 rc=$?
 set -e
 
-# Sanitize: never leave body/token artifacts.
-rm -f /tmp/exp003-gh-read.body 2>/dev/null || true
-
-[[ "$rc" -eq 0 ]] || die "read probe failed rc=$rc out=$out"
-printf '%s\n' "$out" | grep -q 'READ_OK' || die "READ_OK missing: $out"
-# Ensure we did not echo a token-looking string.
+if [[ "$rc" -ne 0 ]]; then
+  # Do not echo raw captured provider/child output (may contain secrets).
+  die "read probe failed rc=$rc"
+fi
+printf '%s\n' "$out" | grep -q 'READ_OK' || die "READ_OK missing"
 printf '%s\n' "$out" | grep -Eqi 'gh[pousr]_|Bearer eyJ' && die "possible credential leak in output"
 echo "CREDENTIAL_SAFE_READ_OK"

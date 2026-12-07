@@ -10,13 +10,13 @@ wait_agent_reachable() {
   local timeout_s="${2:-1800}"
   local start now attempt=0 err=""
   start="$(date +%s)"
-  refuse_protected_workspace "$ws"
+  require_owned_workspace "$ws"
   say "waiting for agent SSH on $ws (timeout ${timeout_s}s)"
   while true; do
     attempt=$((attempt + 1))
     # Bound each attempt: coder ssh can block a long time while the agent connects.
     # --wait no: do not wait for startup scripts (start_blocks_login=false).
-    if err="$(timeout 45 coder ssh --wait no "$ws" -- printf 'AGENT_OK\n' 2>&1)"; then
+    if err="$(timeout 45 coder_cmd ssh --wait no "$ws" -- printf 'AGENT_OK\n' 2>&1)"; then
       if printf '%s\n' "$err" | grep -q AGENT_OK; then
         say "agent reachable (attempt $attempt)"
         return 0
@@ -25,13 +25,13 @@ wait_agent_reachable() {
     now="$(date +%s)"
     if (( now - start >= timeout_s )); then
       warn "last ssh error: $(printf '%s' "$err" | tr '\n' ' ' | cut -c1-300)"
-      coder list 2>/dev/null || true
+      coder_cmd list 2>/dev/null || true
       die "agent SSH not reachable within ${timeout_s}s for $ws"
     fi
     if (( attempt % 6 == 0 )); then
       say "still waiting for agent SSH (attempt=$attempt elapsed=$((now - start))s)"
       warn "recent ssh error: $(printf '%s' "$err" | tr '\n' ' ' | cut -c1-200)"
-      coder list 2>/dev/null || true
+      coder_cmd list 2>/dev/null || true
     fi
     sleep 10
   done
@@ -42,12 +42,12 @@ wait_dev_tools() {
   local timeout_s="${2:-1800}"
   local start now
   start="$(date +%s)"
-  refuse_protected_workspace "$ws"
+  require_owned_workspace "$ws"
   say "waiting for pinned tooling (pade/rc/rc-pade/node) on $ws"
   while true; do
     # Development install (rc-cli) and Mise can lag verify+bind; wait for the
     # full Gate 1 pin set before probes.
-    if timeout 60 coder ssh --wait no "$ws" -- bash -login -c '
+    if timeout 60 coder_cmd ssh --wait no "$ws" -- bash -login -c '
       export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
       command -v pade >/dev/null || exit 1
       command -v rc >/dev/null || exit 1
@@ -76,7 +76,7 @@ wait_verify_bind_success() {
   local timeout_s="${2:-1800}"
   local start now
   start="$(date +%s)"
-  refuse_protected_workspace "$ws"
+  require_owned_workspace "$ws"
   say "waiting for verify+bind success on $ws"
   while true; do
     if ssh_remote "$ws" '
@@ -106,7 +106,7 @@ wait_verify_failure() {
   local timeout_s="${2:-1800}"
   local start now
   start="$(date +%s)"
-  refuse_protected_workspace "$ws"
+  require_owned_workspace "$ws"
   say "waiting for verify failure markers on $ws"
   while true; do
     if ssh_remote "$ws" '
@@ -134,7 +134,7 @@ wait_bind_failure_after_verify() {
   local timeout_s="${2:-1800}"
   local start now
   start="$(date +%s)"
-  refuse_protected_workspace "$ws"
+  require_owned_workspace "$ws"
   say "waiting for verify-ok + bind-fail on $ws"
   while true; do
     if ssh_remote "$ws" '

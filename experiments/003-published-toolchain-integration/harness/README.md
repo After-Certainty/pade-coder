@@ -1,15 +1,17 @@
 # Experiment 003 final acceptance harness
 
-Mac-side Coder CLI harness that provisions an isolated `gcp-acceptance`
-template and temporary `gcp-acceptance-*` workspace, closes the four remaining
+Mac-side Coder CLI harness that provisions an isolated **per-run unique**
+`gcp-acceptance-<stamp>` template and workspace, closes the four remaining
 Experiment 003 live gates, writes sanitized evidence under `../evidence/`, and
-deletes only experiment-owned resources.
+deletes only experiment-owned resources (ID registry; no name fallback).
 
 ## Safety
 
 - Never targets workspace `gcp-dev` or template `gcp-development`.
-- Owned IDs are registered in `../owned-resources.env` (gitignored) and cleaned
-  on success or failure.
+- Collision-checked unique names; ownership recorded only after allocation.
+- Mutations/deletes require the registered owned IDs (not prefix matching).
+- Cleanup returns nonzero on delete/list/absence-check failure and retains
+  `../owned-resources.env` for safe retry; INT/TERM trigger fail-closed teardown.
 - Acceptance template default TTL is set to 2h as a backstop.
 
 ## Run
@@ -22,3 +24,18 @@ project/service-account/broker already used by `gcp-dev`.
 ```
 
 Evidence: `../evidence/RUN.md` (sanitized; no tokens or private keys).
+
+The checked-in `evidence/RUN.md` from 2026-12-07 is the historical live-gate
+record. Subsequent harness revisions strengthen ownership, cleanup, and probe
+gates; re-running produces a new evidence file without erasing that distinction
+in the experiment README.
+
+## Unit tests (credential-free)
+
+```bash
+./experiments/003-published-toolchain-integration/harness/tests/run_tests.sh
+```
+
+Covers ownership/collision/cleanup with a mock Coder CLI, plus probe
+classification for write-deny (403 vs 401/500/transport/unbound), credential-read
+argv/temp cleanup, and verify-failure crypto markers.

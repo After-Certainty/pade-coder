@@ -1,5 +1,9 @@
 # Experiment 003 Final Live Acceptance — Evidence
 
+> Historical record of the 2026-12-07 live gate run. Subsequent harness
+> hardening (unique per-run ownership, fail-closed cleanup, stricter probes)
+> does not rewrite this evidence; see `harness/README.md`.
+
 - UTC start: 2026-12-07T01:39:04Z
 - Host: local Mac harness via authenticated Coder CLI
 - Acceptance template: `gcp-acceptance` (isolated; `gcp-development` untouched)

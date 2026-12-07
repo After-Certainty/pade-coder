@@ -4,9 +4,13 @@
 
 **Experiment 003 complete (2026-12-07).** Final live acceptance closed the four
 remaining gates via an isolated Mac→Coder harness (`harness/`) against a
-temporary `gcp-acceptance` template/workspace. Sanitized evidence:
-[`evidence/RUN.md`](evidence/RUN.md). Dogfood checkpoint evidence from
-2026-12-06 on `gcp-dev` remains below for provenance.
+temporary `gcp-acceptance-*` template/workspace. Historical sanitized evidence
+from that live run: [`evidence/RUN.md`](evidence/RUN.md). The harness was
+afterward hardened for unique per-run ownership, fail-closed cleanup, and
+stricter probe classification (see [`harness/README.md`](harness/README.md));
+those strengthen subsequent runs without rewriting the historical gate record.
+Dogfood checkpoint evidence from 2026-12-06 on `gcp-dev` remains below for
+provenance.
 
 Do **not** treat this directory as a second independent live provenance trail
 for the published-vocabulary handoff. Canonical producer evidence (checkpoints,
@@ -232,10 +236,12 @@ automated coverage remains in `templates/gcp-development/tests/rc_verify.sh`).
 
 Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
 
-- Template `gcp-acceptance` (never modified active `gcp-development`)
-- Workspace `gcp-acceptance-*` (never targeted `gcp-dev`)
+- Per-run unique `gcp-acceptance-<stamp>` template and workspace (never
+  modified active `gcp-development` / never targeted `gcp-dev`)
 - Variants: baseline, corrupt-sig (byte-flip), allowlist-read-only, unsupported-demand (empty projection rules)
-- Auto-cleanup of experiment-owned template/workspace on success and failure
+- ID-only ownership registry; cleanup fails closed and retains the manifest on
+  unverified deletion; INT/TERM teardown
+- Credential-free unit tests: `harness/tests/run_tests.sh`
 
 | Gate | Result |
 |---|---|
@@ -244,7 +250,10 @@ Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
 | 2 Corrupted-signature + recovery | Passed — verify fail-closed; restore identical digests + read |
 | 3 Allowlist vs unsupported | Passed — distinct `rc-pade` stderr; verify completed; bind withheld |
 
-Sanitized run log: [`evidence/RUN.md`](evidence/RUN.md).
+Historical sanitized run log (pre-hardening harness revision):
+[`evidence/RUN.md`](evidence/RUN.md). Keep that file as the live-gate record;
+harness hardening after review addresses reusable-gate false-pass risks and
+ownership/cleanup safety for later runs.
 
 ## Execution checkpoints
 

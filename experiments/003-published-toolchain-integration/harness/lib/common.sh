@@ -13,7 +13,8 @@ TMP_ROOT="${TMP_ROOT:-$HARNESS_DIR/.tmp}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-$EXP003_DIR/evidence}"
 OWNED_REGISTRY="${OWNED_REGISTRY:-$EXP003_DIR/owned-resources.env}"
 
-ACCEPTANCE_TEMPLATE_NAME="${ACCEPTANCE_TEMPLATE_NAME:-gcp-acceptance}"
+# Prefix only — concrete names are always per-run unique (see run.sh / allocate_*).
+ACCEPTANCE_NAME_PREFIX="gcp-acceptance"
 PROTECTED_TEMPLATE_NAME="gcp-development"
 PROTECTED_WORKSPACE_NAME="gcp-dev"
 
@@ -33,9 +34,8 @@ EXPECTED_GO_VERSION="go1.27.4"
 SYNC_VERIFY="after-certainty-rc-trusted-bindings"
 SYNC_BIND="after-certainty-rc-pade-bindings"
 
-BINDINGS_PATH_DEFAULT="\$HOME/.config/pade/coder-bindings.yaml"
-RC_DOWNSTREAM="\$HOME/.config/pade/rc-downstream"
-VERIFY_LOG_DIR="\$HOME/.coder-modules/after-certainty/rc-trusted-bindings/logs"
+# Optional: override coder binary for tests (mock CLI).
+CODER_BIN="${CODER_BIN:-coder}"
 
 say() { printf 'exp003-harness: %s\n' "$*"; }
 warn() { printf 'exp003-harness: WARN: %s\n' "$*" >&2; }
@@ -43,6 +43,10 @@ die() { printf 'exp003-harness: ERROR: %s\n' "$*" >&2; exit 1; }
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
+}
+
+coder_cmd() {
+  "$CODER_BIN" "$@"
 }
 
 mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$EVIDENCE_DIR"

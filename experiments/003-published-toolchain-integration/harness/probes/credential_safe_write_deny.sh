@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Credential-safe GitHub write denial probe (broker HTTP 403; child not run).
 #
-# Never performs an actual GitHub write. Asserts broker rejects capability
-# resolution with HTTP 403 and that the child command does not execute.
+# Never performs an actual GitHub write. Requires the actual broker
+# authorization denial with HTTP 403 — not a loose match on unrelated errors.
 set -euo pipefail
 
 die() { echo "credential_safe_write_deny: $*" >&2; exit 1; }
@@ -18,8 +18,12 @@ grep -q 'github.repo.write' "$BINDINGS" || die "write capability not locally bou
 pade_v="$(pade --version)"
 [[ "$pade_v" == "pade version v0.4.2 ("* ]] || die "expected PADE v0.4.2, got: $pade_v"
 
-MARKER="/tmp/exp003-write-child-ran.$$"
-rm -f "$MARKER"
+umask 077
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/exp003-write.XXXXXX")"
+chmod 0700 "$WORKDIR"
+MARKER="$WORKDIR/child-ran"
+cleanup() { rm -rf "$WORKDIR"; }
+trap cleanup EXIT INT TERM
 
 set +e
 # Capture stderr for HTTP 403 classification; do not print secrets.
@@ -27,7 +31,7 @@ err="$(
   env -u GITHUB_TOKEN -u GH_TOKEN \
     pade exec -f "$SESSION" --bindings "$BINDINGS" \
       --capability github.repo.write --quiet -- \
-      bash -eu -c 'touch "'"$MARKER"'"; echo WRITE_CHILD_RAN; exit 0' \
+      bash -eu -c 'touch "$1"; echo WRITE_CHILD_RAN; exit 0' bash "$MARKER" \
     2>&1
 )"
 rc=$?
@@ -37,12 +41,11 @@ child_ran=0
 if [[ -e "$MARKER" ]]; then
   child_ran=1
 fi
-rm -f "$MARKER"
 
 echo "WRITE_EXIT:$rc"
 echo "WRITE_CHILD:$([[ "$child_ran" -eq 0 ]] && echo not_run || echo ran)"
 
-# Sanitize err for classification only — strip token-like strings before echo.
+# Sanitize err for classification only.
 safe_err="$(
   printf '%s\n' "$err" | python3 -c '
 import re,sys
@@ -54,20 +57,26 @@ print(t)
 '
 )"
 
-# Expect failure with HTTP 403 and child not run.
 [[ "$rc" -ne 0 ]] || die "write capability unexpectedly succeeded"
 [[ "$child_ran" -eq 0 ]] || die "write child ran despite broker denial"
-printf '%s\n' "$safe_err" | grep -Eq '403|forbidden|denied|unauthorized|broker' \
-  || {
-    echo "stderr_excerpt:"
-    printf '%s\n' "$safe_err" | tail -40
-    die "expected HTTP 403 / broker denial markers in stderr"
-  }
-# Prefer explicit 403 when present.
-if printf '%s\n' "$safe_err" | grep -Eq '403'; then
-  echo "DENY_CLASS:HTTP_403"
-else
-  echo "DENY_CLASS:BROKER_DENY"
+
+# Reject unrelated failures (401/500/transport/unbound) as a passing denial.
+if printf '%s\n' "$safe_err" | grep -Eqi '401|unauthorized|unauthenticated'; then
+  die "broker returned 401/unauthenticated — not an authorization denial (403)"
+fi
+if printf '%s\n' "$safe_err" | grep -Eqi '\b500\b|internal server|connection refused|timed out|Could not resolve'; then
+  die "transport or server error — not an authorization denial (403)"
+fi
+if printf '%s\n' "$safe_err" | grep -Eqi 'not bound|unbound|no binding|capability .* not (found|configured|bound)'; then
+  die "capability unbound locally — not a broker authorization denial"
 fi
 
+# Require an explicit HTTP 403 diagnostic from the broker/PADE path.
+printf '%s\n' "$safe_err" | grep -Eq '403' \
+  || {
+    printf '%s\n' "$safe_err" | tail -20 >&2
+    die "expected explicit HTTP 403 broker authorization denial in stderr"
+  }
+
+echo "DENY_CLASS:HTTP_403"
 echo "CREDENTIAL_SAFE_WRITE_DENY_OK"

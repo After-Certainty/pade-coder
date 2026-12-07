@@ -18,11 +18,12 @@ assert_contains() {
 assert_file_absent_remote() {
   local ws="$1"
   local rel="${2:-.config/pade/rc-downstream/development-session.yaml}"
-  # Do not trust coder ssh exit status when a startup script failed (bind
+  require_owned_workspace "$ws"
+  # Do not trust coder_cmd ssh exit status when a startup script failed (bind
   # fail-closed leaves the workspace "incomplete" and ssh may exit non-zero).
   # Assert via an explicit stdout marker instead.
   local out
-  out="$(timeout 60 coder ssh --wait no "$ws" -- bash -login -c \
+  out="$(timeout 60 coder_cmd ssh --wait no "$ws" -- bash -login -c \
     "if [ -e \"\$HOME/${rel}\" ]; then echo FILE_PRESENT; else echo FILE_ABSENT; fi" 2>/dev/null || true)"
   printf '%s\n' "$out" | grep -q FILE_ABSENT \
     || die "expected absent on $ws: \$HOME/${rel} (out=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
@@ -31,14 +32,24 @@ assert_file_absent_remote() {
 assert_empty_bindings_remote() {
   local ws="$1"
   local out
+  # Validate the actual empty capability map (capabilities: {}), not merely
+  # absence of two hard-coded capability names.
   out="$(ssh_remote "$ws" '
     bindings="${PADE_BINDINGS:-$HOME/.config/pade/coder-bindings.yaml}"
     if [ ! -f "$bindings" ]; then echo MISSING_BINDINGS; exit 0; fi
-    if grep -Eq "github\.repo\.(read|write):" "$bindings"; then
-      echo NON_EMPTY
+    if grep -Eq "capabilities:[[:space:]]*\{\}" "$bindings"; then
+      echo EMPTY_OK
       exit 0
     fi
-    echo EMPTY_OK
+    # Multi-line empty map: capabilities:\n{}
+    if awk "
+      /^capabilities:[[:space:]]*$/ { getline n; if (n ~ /^[[:space:]]*\{\}[[:space:]]*$/) exit 0; exit 1 }
+      END { exit 1 }
+    " "$bindings"; then
+      echo EMPTY_OK
+      exit 0
+    fi
+    echo NON_EMPTY
   ' 2>/dev/null || true)"
   printf '%s\n' "$out" | grep -q EMPTY_OK || die "bindings not empty on $ws (out=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
 }

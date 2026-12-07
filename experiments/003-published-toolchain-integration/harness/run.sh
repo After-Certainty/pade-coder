@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Experiment 003 final live acceptance harness (Mac → Coder CLI → GCE).
 #
-# Provisions an isolated gcp-acceptance template/workspace, closes the four
-# remaining Exp003 gates, writes sanitized evidence, and cleans up owned
+# Provisions an isolated per-run gcp-acceptance-* template/workspace, closes the
+# four remaining Exp003 gates, writes sanitized evidence, and cleans up owned
 # resources. Never targets gcp-dev or the active gcp-development template.
 set -euo pipefail
 
@@ -23,21 +23,45 @@ source "$HARNESS_DIR/lib/evidence.sh"
 source "$HARNESS_DIR/lib/cleanup.sh"
 
 WS_NAME=""
+TEMPLATE_NAME=""
 GATE_STATUS="incomplete"
 CLEANED=0
+SIGNAL_RECEIVED=""
+
+on_signal() {
+  local sig="${1:-INT}"
+  SIGNAL_RECEIVED="$sig"
+  warn "received SIG${sig}; initiating fail-closed cleanup"
+  GATE_STATUS="interrupted"
+  # EXIT trap performs evidence finalize + cleanup.
+  exit 130
+}
 
 on_exit() {
   local rc=$?
+  # Prefer signal-driven status when set.
+  if [[ -n "$SIGNAL_RECEIVED" && "$GATE_STATUS" != "passed" ]]; then
+    GATE_STATUS="interrupted"
+  fi
   # Finalize evidence before cleanup so buffers/logs survive teardown.
   if [[ "$GATE_STATUS" != "passed" ]]; then
     evidence_finalize "${GATE_STATUS}-exit_${rc}" "${WS_NAME:-}" || true
   fi
   if [[ "$CLEANED" -eq 0 ]]; then
-    cleanup_owned || warn "cleanup_owned reported errors"
-    CLEANED=1
+    if cleanup_owned; then
+      CLEANED=1
+    else
+      warn "cleanup_owned reported errors; ownership manifest retained"
+      # Do not mark CLEANED — leave manifest for retry. Propagate failure.
+      if [[ "$rc" -eq 0 ]]; then
+        rc=1
+      fi
+    fi
   fi
   exit "$rc"
 }
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
 trap on_exit EXIT
 
 run_probe() {
@@ -52,27 +76,34 @@ run_probe() {
 }
 
 stamp="$(date -u +%Y%m%d%H%M%S)"
-WS_NAME="gcp-acceptance-${stamp}"
 
 say "=== Experiment 003 final live acceptance ==="
-say "workspace=$WS_NAME template=$ACCEPTANCE_TEMPLATE_NAME"
-
-# Refuse early if protected resources are somehow named into env.
-refuse_protected_workspace "$WS_NAME"
-refuse_protected_template "$ACCEPTANCE_TEMPLATE_NAME"
 
 owned_init
-evidence_init
 coder_preflight | tee "$TMP_ROOT/whoami.txt" >/dev/null
-evidence_section "Preflight"
-evidence_code "$(sanitize_text <"$TMP_ROOT/whoami.txt")"
+owned_record_owner "$(cat "$TMP_ROOT/whoami.txt")"
 
-# Confirm gcp-dev exists and will be left alone.
-coder list | tee "$TMP_ROOT/coder-list-before.txt" >/dev/null
+# Confirm gcp-dev exists and will be left alone (before allocating owned names).
+coder_cmd list | tee "$TMP_ROOT/coder-list-before.txt" >/dev/null
 grep -q 'gcp-dev' "$TMP_ROOT/coder-list-before.txt" \
   || warn "gcp-dev not listed before harness (still will not create/delete it)"
+
+# Per-run unique names; refuse collisions before any mutation.
+TEMPLATE_NAME="$(allocate_acceptance_template_name "$stamp")"
+WS_NAME="$(allocate_acceptance_workspace_name "$stamp")"
+register_acceptance_template "$TEMPLATE_NAME"
+
+say "workspace=$WS_NAME template=$TEMPLATE_NAME"
+refuse_protected_workspace "$WS_NAME"
+refuse_protected_template "$TEMPLATE_NAME"
+
+evidence_init
+evidence_section "Preflight"
+evidence_code "$(sanitize_text <"$TMP_ROOT/whoami.txt")"
 evidence_section "Coder list (before)"
 evidence_code "$(sanitize_text <"$TMP_ROOT/coder-list-before.txt")"
+evidence_note "- Owned template (collision-checked): \`$TEMPLATE_NAME\`"
+evidence_note "- Owned workspace (collision-checked): \`$WS_NAME\`"
 
 # ---------------------------------------------------------------------------
 # Gate 1 — Fresh trusted-RC workspace
@@ -151,7 +182,7 @@ assert_bind_stderr_class "$WS_NAME" "allowlist"
 assert_empty_bindings_remote "$WS_NAME"
 run_probe "tools_available_allowlist" "tools_available.sh"
 # Session absence is already required by wait_bind_failure_after_verify
-# (marker BIND_FAIL_READY). Do not re-assert via coder ssh exit status —
+# (marker BIND_FAIL_READY). Do not re-assert via coder_cmd ssh exit status —
 # after bind fail-closed, ssh often returns non-zero / empty stdout while
 # the workspace is marked incomplete.
 
@@ -200,22 +231,33 @@ evidence_section "Gate 3 — overall"
 evidence_note "- **Passed**: unsupported required demand, allowlist exclusion, valid allowlisted demand (Gate 1), and broker denial after successful projection (Gate 4 / final restore) are independently distinguishable."
 say "Gate 3 passed"
 
-GATE_STATUS="passed"
+GATE_STATUS="gates_passed"
 evidence_section "Overall"
 evidence_note "- All four remaining Experiment 003 live acceptance gates **passed**."
 evidence_note "- Automated coverage (template \`tests/rc_verify.sh\`, \`tests/run.sh\`) remains distinct from this live evidence."
+evidence_note "- Historical \`evidence/RUN.md\` from the 2026-12-07 live run records gate outcomes under the pre-hardening harness; this harness revision strengthens ownership, cleanup, and probe gates for subsequent runs."
 
 # Capture post-run list before deleting owned resources; finalize evidence before cleanup.
-coder list | tee "$TMP_ROOT/coder-list-after-predelete.txt" >/dev/null || true
+coder_cmd list | tee "$TMP_ROOT/coder-list-after-predelete.txt" >/dev/null || true
 evidence_section "Coder list (before owned cleanup)"
 evidence_code "$(sanitize_text <"$TMP_ROOT/coder-list-after-predelete.txt")"
 
-cleanup_owned
-CLEANED=1
-coder list | tee "$EVIDENCE_DIR/.coder-list-after.txt" >/dev/null || true
+if cleanup_owned; then
+  CLEANED=1
+else
+  GATE_STATUS="cleanup_failed"
+  evidence_section "Cleanup failure"
+  evidence_note "- Cleanup returned nonzero (\`${CLEANUP_RESULT}\`: \`${CLEANUP_DETAIL}\`). Ownership manifest retained; not reporting overall completion."
+  evidence_finalize "cleanup_failed" "$WS_NAME"
+  die "owned cleanup failed or unverified; see $OWNED_REGISTRY"
+fi
+
+coder_cmd list | tee "$EVIDENCE_DIR/.coder-list-after.txt" >/dev/null || true
 evidence_section "Coder list (after cleanup)"
 evidence_code "$(sanitize_text <"$EVIDENCE_DIR/.coder-list-after.txt")"
 rm -f "$EVIDENCE_DIR/.coder-list-after.txt"
+
+GATE_STATUS="passed"
 evidence_finalize "passed" "$WS_NAME"
 
 say "=== Experiment 003 final live acceptance: ALL GATES PASSED ==="
