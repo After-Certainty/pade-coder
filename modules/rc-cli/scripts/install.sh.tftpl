@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RC_VERSION='${RC_VERSION}'
+RC_VERSION_RAW='${RC_VERSION_RAW}'
+INSTALL_DIR="$HOME/.local/bin"
+RELEASES_DIR="$HOME/.local/share/coder-modules/after-certainty/rc-cli/releases"
+RELEASE_DIR="$RELEASES_DIR/rc-cli-$RC_VERSION_RAW"
+RC_BIN="$INSTALL_DIR/rc"
+
+die() {
+  echo "rc-cli-coder: $*" >&2
+  exit 1
+}
+
+say() {
+  echo "rc-cli-coder: $*"
+}
+
+for command in curl tar sha256sum awk find; do
+  command -v "$command" > /dev/null 2>&1 || die "required command not found: $command"
+done
+
+case "$(uname -s)" in
+  Linux) os="linux" ;;
+  *) die "Linux workspaces are required" ;;
+esac
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch="amd64" ;;
+  aarch64 | arm64) arch="arm64" ;;
+  *) die "unsupported workspace architecture: $(uname -m)" ;;
+esac
+
+asset="rc-cli_$${RC_VERSION_RAW}_$${os}_$${arch}.tar.gz"
+base_url="https://github.com/runtimeconditions/rc-cli/releases/download/$RC_VERSION"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$INSTALL_DIR" "$RELEASES_DIR"
+
+say "resolving rc-cli $RC_VERSION ($os/$arch)"
+
+curl --fail --silent --show-error --location --retry 2 \
+  --connect-timeout 10 --max-time 60 \
+  -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
+
+awk -v asset="$asset" '$2 == asset { print }' "$tmp/SHA256SUMS" > "$tmp/SHA256SUMS.asset"
+test -s "$tmp/SHA256SUMS.asset" || die "release checksum does not contain $asset"
+expected_sha="$(awk '{ print $1 }' "$tmp/SHA256SUMS.asset")"
+[[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]] || die "invalid checksum for $asset"
+
+skip_download=0
+if [[ -x "$RELEASE_DIR/bin/rc" && -f "$RELEASE_DIR/.artifact-sha256" ]] \
+  && [[ "$(cat "$RELEASE_DIR/.artifact-sha256")" == "$expected_sha" ]]; then
+  say "already installed (artifact=$asset digest=$expected_sha)"
+  skip_download=1
+fi
+
+if [[ "$skip_download" -eq 0 ]]; then
+  say "installing rc-cli $RC_VERSION artifact=$asset"
+  curl --fail --silent --show-error --location --retry 2 \
+    --connect-timeout 10 --max-time 300 \
+    -o "$tmp/$asset" "$base_url/$asset"
+  (cd "$tmp" && sha256sum -c SHA256SUMS.asset)
+
+  mkdir -p "$tmp/extract"
+  tar -xzf "$tmp/$asset" -C "$tmp/extract"
+  rc_binary="$(find "$tmp/extract" -type f -name rc -print -quit)"
+  test -n "$rc_binary" || die "release archive did not contain the rc binary"
+
+  stage="$tmp/payload"
+  mkdir -p "$stage/bin"
+  cp "$rc_binary" "$stage/bin/rc"
+  chmod 0755 "$stage/bin/rc"
+  printf '%s\n' "$expected_sha" > "$stage/.artifact-sha256"
+
+  rm -rf "$RELEASE_DIR"
+  mv "$stage" "$RELEASE_DIR"
+fi
+
+ln -sfn "$RELEASE_DIR/bin/rc" "$RC_BIN"
+[[ -x "$RC_BIN" ]] || die "rc missing or not executable at $RC_BIN"
+
+add_shell_exports() {
+  profile="$1"
+  touch "$profile"
+  grep -qF 'export PATH="$HOME/.local/bin:$PATH"' "$profile" \
+    || printf '\n# after-certainty/rc-cli\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$profile"
+}
+
+add_shell_exports "$HOME/.profile"
+for profile in "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshrc"; do
+  if [ -f "$profile" ]; then
+    add_shell_exports "$profile"
+  fi
+done
+
+if [ -f "$HOME/.config/fish/config.fish" ]; then
+  grep -qF 'fish_add_path $HOME/.local/bin' "$HOME/.config/fish/config.fish" \
+    || printf '\n# after-certainty/rc-cli\nfish_add_path $HOME/.local/bin\n' >> "$HOME/.config/fish/config.fish"
+fi
+
+export PATH="$INSTALL_DIR:$PATH"
+
+version_out="$("$RC_BIN" --version)"
+say "rc_version_output=$version_out"
+case "$version_out" in
+  *"$RC_VERSION"* | *"$RC_VERSION_RAW"*) ;;
+  *)
+    die "rc version mismatch want=$RC_VERSION got=$version_out"
+    ;;
+esac
+
+say "installed $RC_BIN"
