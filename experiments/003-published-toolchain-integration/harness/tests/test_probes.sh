@@ -11,7 +11,6 @@ FAIL=0
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
 
-# --- write_deny: require HTTP 403; reject 401/500/transport/unbound ----------
 run_write_deny_with_fake_pade() {
   local scenario="$1"
   local work
@@ -42,11 +41,15 @@ if [[ "\$1" == "--version" ]]; then
   exit 0
 fi
 if [[ "\$1" == "validate" ]]; then exit 0; fi
-# exec path — emit scenario-specific stderr and exit
 scenario="$scenario"
 case "\$scenario" in
   deny403)
-    echo "broker authorization denied: HTTP 403 Forbidden" >&2
+    echo 'capability "github.repo.write": resolve failed: broker resolve denied (http 403)' >&2
+    exit 1
+    ;;
+  false403)
+    # Unrelated 403 text must not pass.
+    echo 'upstream request-id=abc403xyz connection reset' >&2
     exit 1
     ;;
   auth401)
@@ -62,11 +65,10 @@ case "\$scenario" in
     exit 1
     ;;
   unbound)
-    echo "capability github.repo.write is not bound" >&2
+    echo 'capability "github.repo.write" has no local binding' >&2
     exit 1
     ;;
   succeed)
-    # Run the child (should cause probe failure).
     while [[ \$# -gt 0 ]]; do
       if [[ "\$1" == "--" ]]; then shift; break; fi
       shift
@@ -87,12 +89,12 @@ EOF
 }
 
 if run_write_deny_with_fake_pade deny403 >/dev/null 2>&1; then
-  pass "write_deny accepts explicit HTTP 403"
+  pass "write_deny accepts PADE broker resolve denied (http 403)"
 else
-  fail "write_deny accepts explicit HTTP 403"
+  fail "write_deny accepts PADE broker resolve denied (http 403)"
 fi
 
-for bad in auth401 server500 transport unbound succeed; do
+for bad in false403 auth401 server500 transport unbound succeed; do
   if run_write_deny_with_fake_pade "$bad" >/dev/null 2>&1; then
     fail "write_deny rejects $bad"
   else
@@ -121,17 +123,6 @@ capabilities:
 EOF
 cat >"$work_r/bin/pade" <<'EOF'
 #!/usr/bin/env bash
-# Should never be reached for malicious TARGET_REPO (parent validates first).
-echo "PADE_REACHED" >&2
-exit 99
-EOF
-chmod +x "$work_r/bin/pade"
-# Also need pade --version to pass before TARGET_REPO check... actually
-# order in probe: validate TARGET_REPO first, then command -v pade, then version.
-# Malicious repo should die at syntax check before pade is invoked for exec.
-# But --version happens after syntax check. Provide version-capable stub:
-cat >"$work_r/bin/pade" <<'EOF'
-#!/usr/bin/env bash
 if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
 echo "PADE_EXEC_REACHED" >&2
@@ -149,13 +140,10 @@ else
   pass "credential_safe_read rejects malicious TARGET_REPO"
 fi
 
-# Valid syntax but fake curl/token path: ensure argv-safe child gets repo as $1
-# and cleans up temp dir on curl failure.
 cat >"$work_r/bin/pade" <<'EOF'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
-# Simulate pade exec: export fake token and run child after --
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == "--" ]]; then shift; break; fi
   shift
@@ -166,44 +154,41 @@ EOF
 chmod +x "$work_r/bin/pade"
 cat >"$work_r/bin/curl" <<'EOF'
 #!/usr/bin/env bash
-# Fail after "using" header file — probe must still clean WORKDIR via trap.
 echo "curl transport failure" >&2
 exit 22
 EOF
 chmod +x "$work_r/bin/curl"
 
-# Count leftover exp003-cred dirs before/after under work_r tmp
 export TMPDIR="$work_r/tmp"
 mkdir -p "$TMPDIR"
 set +e
-env -i PATH="$work_r/bin:/usr/bin:/bin" HOME="$work_r" TMPDIR="$TMPDIR" \
+out="$(env -i PATH="$work_r/bin:/usr/bin:/bin" HOME="$work_r" TMPDIR="$TMPDIR" \
   PADE_SESSION="$work_r/cfg/session.yaml" \
   PADE_BINDINGS="$work_r/cfg/bindings.yaml" \
   PADE_CODER_TARGET_REPO='After-Certainty/after-certainty' \
-  bash "$PROBES/credential_safe_read.sh" >/dev/null 2>&1
+  bash "$PROBES/credential_safe_read.sh" 2>&1)"
 set -e
 leftover="$(find "$TMPDIR" -maxdepth 1 -type d -name 'exp003-cred.*' 2>/dev/null | wc -l | tr -d ' ')"
-if [[ "$leftover" == "0" ]]; then
-  pass "credential_safe_read cleans temp dir after curl failure"
-else
-  fail "credential_safe_read cleans temp dir after curl failure (leftover=$leftover)"
-fi
-
-# Header files must not linger with bearer content.
+[[ "$leftover" == "0" ]] && pass "credential_safe_read cleans temp dir after curl failure" || fail "credential_safe_read cleans temp dir after curl failure (leftover=$leftover)"
 if find "$TMPDIR" -type f -name 'auth.hdr' 2>/dev/null | grep -q .; then
   fail "credential_safe_read leaves no auth.hdr after failure"
 else
   pass "credential_safe_read leaves no auth.hdr after failure"
 fi
+# Must not leak raw token-bearing stderr
+if printf '%s\n' "$out" | grep -Eqi 'gho_FAKE|Bearer '; then
+  fail "credential_safe_read does not emit raw credential material on failure"
+else
+  pass "credential_safe_read does not emit raw credential material on failure"
+fi
 
 rm -rf "$work_r"
 unset TMPDIR
 
-# --- verify_failure: generic sync skip alone must not pass ------------------
+# --- verify_failure ---------------------------------------------------------
 work_v="$(mktemp -d "${TMPDIR:-/tmp}/exp003-vf.XXXXXX")"
 mkdir -p "$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs"
 mkdir -p "$work_v/.config/pade"
-# Only generic marker — should FAIL the probe.
 cat >"$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log" <<'EOF'
 INFO sync_complete_skipped_after_failure reason=network
 EOF
@@ -218,28 +203,70 @@ else
   pass "verify_failure rejects generic sync-skip alone"
 fi
 
-# Full crypto diagnostic + empty bindings + no verified artifacts — should pass
-# (unbound check needs pade; provide stub that rejects).
+# Non-signature untrusted_handoff must fail
 cat >"$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log" <<'EOF'
-STOP: untrusted_handoff verification_failed signature_mismatch
-sync_complete_skipped_after_failure
+rc-trusted-bindings: verifier: untrusted_handoff evidence_untrusted: invalid bundle format
+rc-trusted-bindings: STOP: untrusted_handoff verification_failed rc=1
+rc-trusted-bindings: sync_complete_skipped_after_failure
 EOF
+touch "$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log"
 mkdir -p "$work_v/bin"
 cat >"$work_v/bin/pade" <<'EOF'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
-echo "capability not bound" >&2
+if [[ "${1:-}" == "validate" ]]; then exit 0; fi
+echo 'capability "github.repo.read" has no local binding' >&2
 exit 1
 EOF
 chmod +x "$work_v/bin/pade"
-# Fresh mtime
+if env -i PATH="$work_v/bin:/usr/bin:/bin" HOME="$work_v" \
+  bash "$PROBES/verify_failure.sh" >/dev/null 2>&1; then
+  fail "verify_failure rejects non-signature untrusted_handoff"
+else
+  pass "verify_failure rejects non-signature untrusted_handoff"
+fi
+
+# Full signature diagnostic + unbound — should pass
+cat >"$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log" <<'EOF'
+rc-trusted-bindings: verifier: untrusted_handoff evidence_untrusted: signature does not match configured trusted public key
+rc-trusted-bindings: STOP: untrusted_handoff verification_failed rc=1
+rc-trusted-bindings: sync_complete_skipped_after_failure
+EOF
+touch "$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log"
+nonce="$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/exp003-boot.nonce"
+echo bootnonce >"$nonce"
+# Ensure log mtime >= nonce
 touch "$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log"
 
 if env -i PATH="$work_v/bin:/usr/bin:/bin" HOME="$work_v" \
   bash "$PROBES/verify_failure.sh" >/dev/null 2>&1; then
-  pass "verify_failure accepts untrusted_handoff + sync skip + unbound"
+  pass "verify_failure accepts signature-mismatch + sync skip + unbound"
 else
-  fail "verify_failure accepts untrusted_handoff + sync skip + unbound"
+  fail "verify_failure accepts signature-mismatch + sync skip + unbound"
+fi
+
+# Unbound without 'has no local binding' must fail
+cat >"$work_v/bin/pade" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
+if [[ "${1:-}" == "validate" ]]; then exit 0; fi
+echo "some other failure" >&2
+exit 1
+EOF
+chmod +x "$work_v/bin/pade"
+if env -i PATH="$work_v/bin:/usr/bin:/bin" HOME="$work_v" \
+  bash "$PROBES/verify_failure.sh" >/dev/null 2>&1; then
+  fail "verify_failure requires has no local binding diagnostic"
+else
+  pass "verify_failure requires has no local binding diagnostic"
+fi
+
+# Missing pade must fail (not skip)
+if env -i PATH="/usr/bin:/bin" HOME="$work_v" \
+  bash "$PROBES/verify_failure.sh" >/dev/null 2>&1; then
+  fail "verify_failure fails closed when pade missing"
+else
+  pass "verify_failure fails closed when pade missing"
 fi
 
 rm -rf "$work_v"

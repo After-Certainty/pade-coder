@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Credential-safe GitHub write denial probe (broker HTTP 403; child not run).
 #
-# Never performs an actual GitHub write. Requires the actual broker
-# authorization denial with HTTP 403 — not a loose match on unrelated errors.
+# Never performs an actual GitHub write. Requires the released PADE v0.4.2
+# broker resolve-denied diagnostic with http 403 — not a loose digit match.
 set -euo pipefail
 
 die() { echo "credential_safe_write_deny: $*" >&2; exit 1; }
@@ -26,7 +26,7 @@ cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT INT TERM
 
 set +e
-# Capture stderr for HTTP 403 classification; do not print secrets.
+# Capture stderr for classification only; never print raw provider output.
 err="$(
   env -u GITHUB_TOKEN -u GH_TOKEN \
     pade exec -f "$SESSION" --bindings "$BINDINGS" \
@@ -45,7 +45,7 @@ fi
 echo "WRITE_EXIT:$rc"
 echo "WRITE_CHILD:$([[ "$child_ran" -eq 0 ]] && echo not_run || echo ran)"
 
-# Sanitize err for classification only.
+# Sanitize for classification only (never emit).
 safe_err="$(
   printf '%s\n' "$err" | python3 -c '
 import re,sys
@@ -67,16 +67,16 @@ fi
 if printf '%s\n' "$safe_err" | grep -Eqi '\b500\b|internal server|connection refused|timed out|Could not resolve'; then
   die "transport or server error — not an authorization denial (403)"
 fi
-if printf '%s\n' "$safe_err" | grep -Eqi 'not bound|unbound|no binding|capability .* not (found|configured|bound)'; then
+if printf '%s\n' "$safe_err" | grep -Eqi 'not bound|unbound|no binding|capability .* not (found|configured|bound)|has no local binding'; then
   die "capability unbound locally — not a broker authorization denial"
 fi
 
-# Require an explicit HTTP 403 diagnostic from the broker/PADE path.
-printf '%s\n' "$safe_err" | grep -Eq '403' \
-  || {
-    printf '%s\n' "$safe_err" | tail -20 >&2
-    die "expected explicit HTTP 403 broker authorization denial in stderr"
-  }
+# Require the released PADE v0.4.2 diagnostic shape (not a bare "403" digit).
+# Observed live: capability "github.repo.write": resolve failed: broker resolve denied (http 403)
+if ! printf '%s\n' "$safe_err" | grep -Eq \
+  'resolve failed: broker resolve denied \(http 403\)'; then
+  die "expected PADE broker resolve denied (http 403) diagnostic"
+fi
 
-echo "DENY_CLASS:HTTP_403"
+echo "DENY_CLASS:PADE_BROKER_RESOLVE_DENIED_HTTP_403"
 echo "CREDENTIAL_SAFE_WRITE_DENY_OK"

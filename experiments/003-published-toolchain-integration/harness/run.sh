@@ -79,6 +79,7 @@ stamp="$(date -u +%Y%m%d%H%M%S)"
 
 say "=== Experiment 003 final live acceptance ==="
 
+init_run_isolation
 owned_init
 coder_preflight | tee "$TMP_ROOT/whoami.txt" >/dev/null
 owned_record_owner "$(cat "$TMP_ROOT/whoami.txt")"
@@ -88,12 +89,12 @@ coder_cmd list | tee "$TMP_ROOT/coder-list-before.txt" >/dev/null
 grep -q 'gcp-dev' "$TMP_ROOT/coder-list-before.txt" \
   || warn "gcp-dev not listed before harness (still will not create/delete it)"
 
-# Per-run unique names; refuse collisions before any mutation.
+# Per-run unique names (stamp + random); refuse collisions before any mutation.
 TEMPLATE_NAME="$(allocate_acceptance_template_name "$stamp")"
 WS_NAME="$(allocate_acceptance_workspace_name "$stamp")"
 register_acceptance_template "$TEMPLATE_NAME"
 
-say "workspace=$WS_NAME template=$TEMPLATE_NAME"
+say "workspace=$WS_NAME template=$TEMPLATE_NAME run=$RUN_ID"
 refuse_protected_workspace "$WS_NAME"
 refuse_protected_template "$TEMPLATE_NAME"
 
@@ -102,6 +103,7 @@ evidence_section "Preflight"
 evidence_code "$(sanitize_text <"$TMP_ROOT/whoami.txt")"
 evidence_section "Coder list (before)"
 evidence_code "$(sanitize_text <"$TMP_ROOT/coder-list-before.txt")"
+evidence_note "- Run ID: \`$RUN_ID\` (isolated paths under \`runs/$RUN_ID/\`)"
 evidence_note "- Owned template (collision-checked): \`$TEMPLATE_NAME\`"
 evidence_note "- Owned workspace (collision-checked): \`$WS_NAME\`"
 
@@ -148,6 +150,15 @@ corrupt_dir="$("$HARNESS_DIR/variants/stage_corrupt_sig.sh" | tail -1)"
 push_acceptance_version "$corrupt_dir" "corrupt-sig" "Exp003 corrupted evidence.sig byte-flip"
 update_acceptance_workspace "$WS_NAME" "corrupt-sig"
 wait_agent_reachable "$WS_NAME" 1800
+# Boot nonce for crypto-gate correlation (probe requires run.log newer than nonce).
+BOOT_NONCE="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+ssh_remote "$WS_NAME" "
+  set -e
+  d=\"\$HOME/.coder-modules/after-certainty/rc-trusted-bindings/logs\"
+  mkdir -p \"\$d\"
+  printf '%s\n' '$BOOT_NONCE' >\"\$d/exp003-boot.nonce\"
+  echo NONCE_OK
+" | grep -q NONCE_OK || die "failed to write Gate 2 boot nonce"
 wait_verify_failure "$WS_NAME" 2400
 
 run_probe "verify_failure" "verify_failure.sh"
@@ -237,7 +248,14 @@ evidence_note "- All four remaining Experiment 003 live acceptance gates **passe
 evidence_note "- Automated coverage (template \`tests/rc_verify.sh\`, \`tests/run.sh\`) remains distinct from this live evidence."
 evidence_note "- Historical \`evidence/RUN.md\` from the 2026-12-07 live run records gate outcomes under the pre-hardening harness; this harness revision strengthens ownership, cleanup, and probe gates for subsequent runs."
 
-# Capture post-run list before deleting owned resources; finalize evidence before cleanup.
+# Capture IDs and post-run list before deleting owned resources.
+WS_ID_EVIDENCE="$(owned_get ACCEPTANCE_WORKSPACE_ID)"
+TPL_ID_EVIDENCE="$(owned_get ACCEPTANCE_TEMPLATE_ID)"
+OWNER_ID_EVIDENCE="$(owned_get OWNER_USER_ID)"
+evidence_note "- Workspace server ID: \`$WS_ID_EVIDENCE\`"
+evidence_note "- Template server ID: \`$TPL_ID_EVIDENCE\`"
+evidence_note "- Owner user ID: \`$OWNER_ID_EVIDENCE\`"
+
 coder_cmd list | tee "$TMP_ROOT/coder-list-after-predelete.txt" >/dev/null || true
 evidence_section "Coder list (before owned cleanup)"
 evidence_code "$(sanitize_text <"$TMP_ROOT/coder-list-after-predelete.txt")"

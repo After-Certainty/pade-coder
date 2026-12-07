@@ -19,8 +19,12 @@ evidence_init() {
 
 - UTC start: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 - Host: local Mac harness via authenticated Coder CLI
+- Run ID: \`${RUN_ID:-unknown}\` (isolated \`runs/\` paths)
 - Acceptance template: \`${tpl:-pending-allocation}\` (per-run unique; \`gcp-development\` untouched)
 - Acceptance workspace: \`${ws:-pending-allocation}\` (per-run unique; \`gcp-dev\` untouched)
+- Template ID: \`$(owned_get ACCEPTANCE_TEMPLATE_ID 2>/dev/null || true)\`
+- Workspace ID: \`$(owned_get ACCEPTANCE_WORKSPACE_ID 2>/dev/null || true)\`
+- Owner user ID: \`$(owned_get OWNER_USER_ID 2>/dev/null || true)\`
 - Protected workspace: \`gcp-dev\` must remain untouched
 
 ## Component pins (expected)

@@ -23,7 +23,7 @@ assert_file_absent_remote() {
   # fail-closed leaves the workspace "incomplete" and ssh may exit non-zero).
   # Assert via an explicit stdout marker instead.
   local out
-  out="$(timeout 60 coder_cmd ssh --wait no "$ws" -- bash -login -c \
+  out="$(coder_timeout 60 ssh --wait no "$ws" -- bash -login -c \
     "if [ -e \"\$HOME/${rel}\" ]; then echo FILE_PRESENT; else echo FILE_ABSENT; fi" 2>/dev/null || true)"
   printf '%s\n' "$out" | grep -q FILE_ABSENT \
     || die "expected absent on $ws: \$HOME/${rel} (out=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"

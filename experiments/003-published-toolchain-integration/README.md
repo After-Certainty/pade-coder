@@ -251,8 +251,9 @@ Isolated harness under [`harness/`](harness/) (Mac, authenticated Coder CLI):
 | 3 Allowlist vs unsupported | Passed — distinct `rc-pade` stderr; verify completed; bind withheld |
 
 Historical sanitized run log (pre-hardening harness revision):
-[`evidence/RUN.md`](evidence/RUN.md). Keep that file as the live-gate record;
-harness hardening after review addresses reusable-gate false-pass risks and
+[`evidence/RUN-2026-12-07-pre-hardening.md`](evidence/RUN-2026-12-07-pre-hardening.md).
+A subsequent hardened re-run writes [`evidence/RUN.md`](evidence/RUN.md).
+Harness hardening after review addresses reusable-gate false-pass risks and
 ownership/cleanup safety for later runs.
 
 ## Execution checkpoints

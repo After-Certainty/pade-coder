@@ -21,6 +21,7 @@ node_modules/
 
 # Experiment 003 live acceptance harness runtime
 experiments/003-published-toolchain-integration/owned-resources.env
+experiments/003-published-toolchain-integration/runs/
 experiments/003-published-toolchain-integration/harness/.stage/
 experiments/003-published-toolchain-integration/harness/.tmp/
 experiments/003-published-toolchain-integration/evidence/.RUN.buf.md

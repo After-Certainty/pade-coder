@@ -16,7 +16,7 @@ wait_agent_reachable() {
     attempt=$((attempt + 1))
     # Bound each attempt: coder ssh can block a long time while the agent connects.
     # --wait no: do not wait for startup scripts (start_blocks_login=false).
-    if err="$(timeout 45 coder_cmd ssh --wait no "$ws" -- printf 'AGENT_OK\n' 2>&1)"; then
+    if err="$(coder_timeout 45 ssh --wait no "$ws" -- printf 'AGENT_OK\n' 2>&1)"; then
       if printf '%s\n' "$err" | grep -q AGENT_OK; then
         say "agent reachable (attempt $attempt)"
         return 0
@@ -47,7 +47,7 @@ wait_dev_tools() {
   while true; do
     # Development install (rc-cli) and Mise can lag verify+bind; wait for the
     # full Gate 1 pin set before probes.
-    if timeout 60 coder_cmd ssh --wait no "$ws" -- bash -login -c '
+    if coder_timeout 60 ssh --wait no "$ws" -- bash -login -c '
       export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
       command -v pade >/dev/null || exit 1
       command -v rc >/dev/null || exit 1

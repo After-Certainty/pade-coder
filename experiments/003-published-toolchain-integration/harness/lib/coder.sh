@@ -32,45 +32,68 @@ refuse_protected_template() {
   fi
 }
 
-# Ensure a name is registered as owned before mutating/deleting it.
+# Ensure registered name+server-ID+owner match before mutating/deleting.
 require_owned_workspace() {
   local name="$1"
-  local registered
+  local registered reg_id reg_owner live_id live_owner live_name
   registered="$(owned_get ACCEPTANCE_WORKSPACE)"
+  reg_id="$(owned_get ACCEPTANCE_WORKSPACE_ID)"
+  reg_owner="$(owned_get OWNER_USER_ID)"
   [[ -n "$registered" ]] || die "no owned workspace registered; refusing action on $name"
+  [[ -n "$reg_id" ]] || die "no owned workspace ID registered; refusing action on $name"
   [[ "$name" == "$registered" || "$name" == */"$registered" ]] \
     || die "workspace $name is not the registered owned workspace ($registered)"
+
+  live_id="$(workspace_id_by_name "$registered" || true)"
+  [[ -n "$live_id" ]] || die "owned workspace $registered not found in live listing; refuse mutation"
+  [[ "$live_id" == "$reg_id" ]] \
+    || die "workspace ID mismatch for $registered: registered=$reg_id live=$live_id"
+
+  if [[ -n "$reg_owner" ]]; then
+    live_owner="$(workspace_owner_id_by_name "$registered" || true)"
+    [[ "$live_owner" == "$reg_owner" ]] \
+      || die "workspace owner mismatch for $registered: registered=$reg_owner live=$live_owner"
+  fi
 }
 
 require_owned_template() {
   local name="$1"
-  local registered
+  local registered reg_id live_id
   registered="$(owned_get ACCEPTANCE_TEMPLATE_NAME)"
+  reg_id="$(owned_get ACCEPTANCE_TEMPLATE_ID)"
   [[ -n "$registered" ]] || die "no owned template registered; refusing action on $name"
+  [[ -n "$reg_id" ]] || die "no owned template ID registered; refusing action on $name"
   [[ "$name" == "$registered" ]] \
     || die "template $name is not the registered owned template ($registered)"
+
+  live_id="$(template_id_by_name "$registered" || true)"
+  [[ -n "$live_id" ]] || die "owned template $registered not found in live listing; refuse mutation"
+  [[ "$live_id" == "$reg_id" ]] \
+    || die "template ID mismatch for $registered: registered=$reg_id live=$live_id"
 }
 
 coder_preflight() {
   require_cmd "$CODER_BIN"
   require_cmd rsync
   require_cmd python3
+  [[ -n "$TIMEOUT_BIN" ]] || die "GNU timeout or gtimeout required (macOS: brew install coreutils)"
   local who
   who="$(coder_cmd whoami 2>&1)" || die "coder whoami failed; authenticate first"
   printf '%s\n' "$who" | grep -qi 'authenticated' \
     || die "coder does not appear authenticated: $who"
-  say "coder preflight ok"
+  say "coder preflight ok (timeout=$TIMEOUT_BIN)"
   printf '%s\n' "$who"
 }
 
 owned_init() {
-  # Empty registry — do NOT pre-register any resource name. Names are recorded
-  # only after collision checks and successful allocation/create.
+  # Empty per-run registry — names/IDs recorded only after successful allocation.
   umask 077
   : >"$OWNED_REGISTRY"
   {
     echo "# Experiment 003 owned resources — auto-cleaned; do not hand-edit"
     echo "CREATED_AT_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "RUN_ID=${RUN_ID:-unknown}"
+    echo "RUN_DIR=${RUN_DIR:-unknown}"
   } >>"$OWNED_REGISTRY"
 }
 
@@ -79,7 +102,7 @@ owned_set() {
   local value="$2"
   if grep -q "^${key}=" "$OWNED_REGISTRY" 2>/dev/null; then
     local tmp
-    tmp="$(mktemp)"
+    tmp="$(mktemp "$TMP_ROOT/owned.XXXXXX")"
     grep -v "^${key}=" "$OWNED_REGISTRY" >"$tmp"
     printf '%s=%s\n' "$key" "$value" >>"$tmp"
     mv "$tmp" "$OWNED_REGISTRY"
@@ -96,10 +119,41 @@ owned_get() {
 owned_record_owner() {
   local whoami_text="$1"
   owned_set "OWNER_WHOAMI" "$(printf '%s' "$whoami_text" | tr '\n' ' ' | cut -c1-200)"
-  # Best-effort username extraction (e.g. "authenticated as ksteffe").
-  local user
-  user="$(printf '%s\n' "$whoami_text" | sed -n 's/.*authenticated as \([A-Za-z0-9._-]*\).*/\1/ip' | head -1 || true)"
-  [[ -n "$user" ]] && owned_set "OWNER_USER" "$user"
+  local json user_id username
+  json="$(coder_cmd whoami -o json 2>/dev/null || true)"
+  user_id="$(printf '%s' "$json" | python3 -c '
+import json,sys
+try:
+  d=json.load(sys.stdin)
+  if isinstance(d, list): d=d[0]
+  print(d.get("user_id") or d.get("id") or "")
+except Exception:
+  print("")
+' 2>/dev/null || true)"
+  username="$(printf '%s' "$json" | python3 -c '
+import json,sys
+try:
+  d=json.load(sys.stdin)
+  if isinstance(d, list): d=d[0]
+  print(d.get("username") or "")
+except Exception:
+  print("")
+' 2>/dev/null || true)"
+  if [[ -z "$username" ]]; then
+    username="$(printf '%s\n' "$whoami_text" | sed -n 's/.*authenticated as \([A-Za-z0-9._-]*\).*/\1/ip' | head -1 || true)"
+  fi
+  [[ -n "$user_id" ]] || die "could not resolve owner user_id from coder whoami -o json"
+  owned_set "OWNER_USER_ID" "$user_id"
+  [[ -n "$username" ]] && owned_set "OWNER_USER" "$username"
+  owned_set "CODER_URL" "$(printf '%s' "$json" | python3 -c '
+import json,sys
+try:
+  d=json.load(sys.stdin)
+  if isinstance(d, list): d=d[0]
+  print(d.get("url") or "")
+except Exception:
+  print("")
+' 2>/dev/null || true)"
 }
 
 template_exists() {
@@ -117,10 +171,57 @@ workspace_listed() {
   printf '%s\n' "$listing" | awk 'NR>1 {print $1}' | grep -Eq "(^|/)${base}$"
 }
 
+template_id_by_name() {
+  local name="$1"
+  coder_cmd templates list -o json 2>/dev/null | python3 -c '
+import json,sys
+name=sys.argv[1]
+d=json.load(sys.stdin)
+for item in d:
+  t=item.get("Template", item)
+  if t.get("name")==name:
+    print(t.get("id",""))
+    raise SystemExit(0)
+raise SystemExit(1)
+' "$name"
+}
+
+workspace_id_by_name() {
+  local name="$1"
+  local base="${name##*/}"
+  coder_cmd list -o json 2>/dev/null | python3 -c '
+import json,sys
+base=sys.argv[1]
+d=json.load(sys.stdin)
+for w in d:
+  if w.get("name")==base:
+    print(w.get("id",""))
+    raise SystemExit(0)
+raise SystemExit(1)
+' "$base"
+}
+
+workspace_owner_id_by_name() {
+  local name="$1"
+  local base="${name##*/}"
+  coder_cmd list -o json 2>/dev/null | python3 -c '
+import json,sys
+base=sys.argv[1]
+d=json.load(sys.stdin)
+for w in d:
+  if w.get("name")==base:
+    print(w.get("owner_id",""))
+    raise SystemExit(0)
+raise SystemExit(1)
+' "$base"
+}
+
 # Allocate a unique acceptance template name; refuse collision.
 allocate_acceptance_template_name() {
   local stamp="$1"
-  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}"
+  local rand
+  rand="$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
+  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}-${rand}"
   refuse_protected_template "$name"
   if template_exists "$name"; then
     die "template name collision: $name already exists; refusing to mutate"
@@ -131,7 +232,9 @@ allocate_acceptance_template_name() {
 # Allocate a unique acceptance workspace name; refuse collision.
 allocate_acceptance_workspace_name() {
   local stamp="$1"
-  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}"
+  local rand
+  rand="$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
+  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}-${rand}"
   refuse_protected_workspace "$name"
   if workspace_listed "$name"; then
     die "workspace name collision: $name already exists; refusing to mutate"
@@ -163,7 +266,13 @@ ssh_remote() {
 ssh_script() {
   local ws="$1"
   local remote_script="$2"
+  shift 2 || true
   refuse_protected_workspace "$ws"
   require_owned_workspace "$ws"
-  coder_cmd ssh --wait no "$ws" -- bash -login -s <"$remote_script"
+  # Optional env assignments before the script (KEY=VAL ...).
+  if [[ $# -gt 0 ]]; then
+    coder_cmd ssh --wait no "$ws" -- env "$@" bash -login -s <"$remote_script"
+  else
+    coder_cmd ssh --wait no "$ws" -- bash -login -s <"$remote_script"
+  fi
 }

@@ -8,10 +8,13 @@ deletes only experiment-owned resources (ID registry; no name fallback).
 ## Safety
 
 - Never targets workspace `gcp-dev` or template `gcp-development`.
-- Collision-checked unique names; ownership recorded only after allocation.
-- Mutations/deletes require the registered owned IDs (not prefix matching).
-- Cleanup returns nonzero on delete/list/absence-check failure and retains
-  `../owned-resources.env` for safe retry; INT/TERM trigger fail-closed teardown.
+- Per-run isolated paths under `../runs/<RUN_ID>/` (manifest, stage, tmp).
+- Collision-checked unique names (stamp + random); ownership records server
+  UUIDs + owner identity after create/push — not names alone.
+- Mutations/deletes verify live server ID and owner against the manifest.
+- Cleanup returns nonzero on delete/list/absence-check failure and retains the
+  per-run manifest for safe retry; INT/TERM trigger fail-closed teardown.
+- Bounded SSH uses GNU `timeout`/`gtimeout` with `"$CODER_BIN"` (not a Bash function).
 - Acceptance template default TTL is set to 2h as a backstop.
 
 ## Run

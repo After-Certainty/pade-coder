@@ -35,20 +35,21 @@ pade validate -f "$SESSION" >/dev/null
 # Child receives TARGET_REPO as $1 (never interpolate into bash -c source).
 # Cleanup trap lives inside the child before any tempfile is created.
 set +e
-out="$(
+# Capture stdout+stderr separately; never emit raw broker/child stderr.
+combined="$(
   env -u GITHUB_TOKEN -u GH_TOKEN \
     pade exec -f "$SESSION" --bindings "$BINDINGS" \
       --capability github.repo.read --quiet -- \
-      bash -eu -s -- "$TARGET_REPO" <<'CHILD'
+      bash -eu -s -- "$TARGET_REPO" <<'CHILD' 2>&1
 set -euo pipefail
 TARGET_REPO="$1"
 ORIGIN="https://api.github.com"
 [[ "$TARGET_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || {
-  echo "BAD_REPO" >&2
+  echo "CLASS:BAD_REPO" >&2
   exit 2
 }
 [[ "$ORIGIN" == "https://api.github.com" ]] || {
-  echo "BAD_ORIGIN" >&2
+  echo "CLASS:BAD_ORIGIN" >&2
   exit 2
 }
 
@@ -60,7 +61,7 @@ cleanup_child() {
 }
 trap cleanup_child EXIT INT TERM
 
-test -n "${GITHUB_TOKEN:-}" || { echo "NO_MATERIAL" >&2; exit 2; }
+test -n "${GITHUB_TOKEN:-}" || { echo "CLASS:NO_MATERIAL" >&2; exit 2; }
 
 umask 077
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/exp003-cred.XXXXXX")"
@@ -86,11 +87,11 @@ code="$(
 rm -f "$HDR"
 
 if [[ "$code" != "200" ]]; then
-  echo "HTTP_$code" >&2
+  echo "CLASS:HTTP_$code" >&2
   exit 1
 fi
 grep -q "\"full_name\": \"$TARGET_REPO\"" "$BODY" \
-  || { echo "REPO_MISMATCH" >&2; exit 1; }
+  || { echo "CLASS:REPO_MISMATCH" >&2; exit 1; }
 echo "READ_OK"
 CHILD
 )"
@@ -98,9 +99,13 @@ rc=$?
 set -e
 
 if [[ "$rc" -ne 0 ]]; then
-  # Do not echo raw captured provider/child output (may contain secrets).
+  # Emit only a safe classification token if present; never raw provider text.
+  class="$(printf '%s\n' "$combined" | grep -Eo 'CLASS:[A-Z0-9_]+' | tail -1 || true)"
+  if [[ -n "$class" ]]; then
+    die "read probe failed rc=$rc ($class)"
+  fi
   die "read probe failed rc=$rc"
 fi
-printf '%s\n' "$out" | grep -q 'READ_OK' || die "READ_OK missing"
-printf '%s\n' "$out" | grep -Eqi 'gh[pousr]_|Bearer eyJ' && die "possible credential leak in output"
+printf '%s\n' "$combined" | grep -q 'READ_OK' || die "READ_OK missing"
+printf '%s\n' "$combined" | grep -Eqi 'gh[pousr]_|Bearer eyJ' && die "possible credential leak in output"
 echo "CREDENTIAL_SAFE_READ_OK"

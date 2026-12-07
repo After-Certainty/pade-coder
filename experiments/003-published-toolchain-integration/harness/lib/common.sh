@@ -8,12 +8,10 @@ EXP003_DIR="$(cd "$HARNESS_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$EXP003_DIR/../.." && pwd)"
 
 TEMPLATE_SRC="${TEMPLATE_SRC:-$REPO_ROOT/templates/gcp-development}"
-STAGE_ROOT="${STAGE_ROOT:-$HARNESS_DIR/.stage}"
-TMP_ROOT="${TMP_ROOT:-$HARNESS_DIR/.tmp}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-$EXP003_DIR/evidence}"
-OWNED_REGISTRY="${OWNED_REGISTRY:-$EXP003_DIR/owned-resources.env}"
+RUNS_ROOT="${RUNS_ROOT:-$EXP003_DIR/runs}"
 
-# Prefix only — concrete names are always per-run unique (see run.sh / allocate_*).
+# Prefix only — concrete names are always per-run unique (see allocate_*).
 ACCEPTANCE_NAME_PREFIX="gcp-acceptance"
 PROTECTED_TEMPLATE_NAME="gcp-development"
 PROTECTED_WORKSPACE_NAME="gcp-dev"
@@ -37,6 +35,17 @@ SYNC_BIND="after-certainty-rc-pade-bindings"
 # Optional: override coder binary for tests (mock CLI).
 CODER_BIN="${CODER_BIN:-coder}"
 
+# GNU timeout (macOS may ship as gtimeout via coreutils).
+if [[ -z "${TIMEOUT_BIN:-}" ]]; then
+  if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT_BIN="$(command -v timeout)"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT_BIN="$(command -v gtimeout)"
+  else
+    TIMEOUT_BIN=""
+  fi
+fi
+
 say() { printf 'exp003-harness: %s\n' "$*"; }
 warn() { printf 'exp003-harness: WARN: %s\n' "$*" >&2; }
 die() { printf 'exp003-harness: ERROR: %s\n' "$*" >&2; exit 1; }
@@ -49,4 +58,38 @@ coder_cmd() {
   "$CODER_BIN" "$@"
 }
 
-mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$EVIDENCE_DIR"
+# Bounded invocation of the coder *binary* (not the coder_cmd function).
+# Usage: coder_timeout <seconds> <coder-args...>
+coder_timeout() {
+  local secs="$1"
+  shift
+  [[ -n "$TIMEOUT_BIN" ]] || die "GNU timeout/gtimeout required for bounded coder invocations"
+  "$TIMEOUT_BIN" "$secs" "$CODER_BIN" "$@"
+}
+
+# Allocate a per-run directory tree so concurrent harnesses cannot clobber
+# each other's ownership manifest, stage, or tmp paths.
+# Always binds STAGE/TMP/OWNED_REGISTRY to RUN_DIR (overwrites shared defaults).
+init_run_isolation() {
+  local stamp rand
+  stamp="$(date -u +%Y%m%d%H%M%S)"
+  rand="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
+  RUN_ID="${RUN_ID:-${stamp}-${rand}}"
+  RUN_DIR="${RUN_DIR:-$RUNS_ROOT/$RUN_ID}"
+  STAGE_ROOT="$RUN_DIR/stage"
+  TMP_ROOT="$RUN_DIR/tmp"
+  OWNED_REGISTRY="$RUN_DIR/owned-resources.env"
+  EVIDENCE_BUF="$RUN_DIR/RUN.buf.md"
+  mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$RUN_DIR" "$EVIDENCE_DIR"
+  # Never truncate another run's registry — this path is unique per RUN_ID.
+  if [[ -f "$OWNED_REGISTRY" ]]; then
+    die "owned registry already exists at $OWNED_REGISTRY; refusing to reuse"
+  fi
+  say "run isolation: RUN_ID=$RUN_ID dir=$RUN_DIR"
+}
+
+# Default dirs for library unit tests that skip init_run_isolation.
+STAGE_ROOT="${STAGE_ROOT:-$HARNESS_DIR/.stage}"
+TMP_ROOT="${TMP_ROOT:-$HARNESS_DIR/.tmp}"
+OWNED_REGISTRY="${OWNED_REGISTRY:-$EXP003_DIR/owned-resources.env}"
+mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$EVIDENCE_DIR" "$RUNS_ROOT"
