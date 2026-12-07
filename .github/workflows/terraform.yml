@@ -79,6 +79,9 @@ jobs:
           sudo apt-get install -y shellcheck ripgrep
           ./templates/gcp-development/tests/run.sh
 
+      - name: Experiment 003 harness unit tests
+        run: ./experiments/003-published-toolchain-integration/harness/tests/run_tests.sh
+
   installer:
     runs-on: ubuntu-latest
     steps:

@@ -75,6 +75,9 @@ coder_timeout() {
 # each other's ownership manifest, stage, or tmp paths.
 # Always binds STAGE/TMP/OWNED_REGISTRY to RUN_DIR (overwrites shared defaults).
 # Exports paths so variant subprocesses inherit them.
+# OWNED_ACQUIRED=1 only after exclusive RUN_DIR creation succeeds.
+OWNED_ACQUIRED="${OWNED_ACQUIRED:-0}"
+
 init_run_isolation() {
   local stamp rand
   stamp="$(date -u +%Y%m%d%H%M%S)"
@@ -87,12 +90,18 @@ init_run_isolation() {
   EVIDENCE_BUF="$RUN_DIR/RUN.buf.md"
   export RUN_ID RUN_DIR STAGE_ROOT TMP_ROOT OWNED_REGISTRY EVIDENCE_BUF EVIDENCE_DIR RUNS_ROOT
   export CODER_BIN TIMEOUT_BIN
-  mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$RUN_DIR" "$EVIDENCE_DIR"
-  # Never truncate another run's registry — this path is unique per RUN_ID.
+  mkdir -p "$RUNS_ROOT" "$EVIDENCE_DIR"
+  # Exclusive acquisition: mkdir fails if RUN_DIR already exists (no -p).
+  if ! mkdir "$RUN_DIR" 2>/dev/null; then
+    die "run directory already exists at $RUN_DIR; refusing to reuse (exclusive acquisition)"
+  fi
+  mkdir -p "$STAGE_ROOT" "$TMP_ROOT"
   if [[ -f "$OWNED_REGISTRY" ]]; then
     die "owned registry already exists at $OWNED_REGISTRY; refusing to reuse"
   fi
-  say "run isolation: RUN_ID=$RUN_ID dir=$RUN_DIR"
+  OWNED_ACQUIRED=1
+  export OWNED_ACQUIRED
+  say "run isolation: RUN_ID=$RUN_ID dir=$RUN_DIR (acquired)"
 }
 
 # Default dirs for library unit tests that skip init_run_isolation.

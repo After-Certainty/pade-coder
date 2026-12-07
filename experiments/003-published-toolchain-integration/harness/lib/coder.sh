@@ -171,49 +171,207 @@ workspace_listed() {
   printf '%s\n' "$listing" | awk 'NR>1 {print $1}' | grep -Eq "(^|/)${base}$"
 }
 
-template_id_by_name() {
+# Structured resource lookup — never conflate absence with API/parse failure.
+# Sets globals: LOOKUP_STATUS={found|absent|error} LOOKUP_ID LOOKUP_OWNER_ID
+# LOOKUP_TEMPLATE_ID LOOKUP_ERROR
+LOOKUP_STATUS=""
+LOOKUP_ID=""
+LOOKUP_OWNER_ID=""
+LOOKUP_TEMPLATE_ID=""
+LOOKUP_ERROR=""
+
+_lookup_reset() {
+  LOOKUP_STATUS=""
+  LOOKUP_ID=""
+  LOOKUP_OWNER_ID=""
+  LOOKUP_TEMPLATE_ID=""
+  LOOKUP_ERROR=""
+}
+
+# Authoritative workspace lookup via a single JSON list call.
+# Do not toggle set -e/+e here — that leaks into the caller's shell.
+lookup_workspace_by_name() {
   local name="$1"
-  coder_cmd templates list -o json 2>/dev/null | python3 -c '
-import json,sys
+  local base="${name##*/}"
+  local raw rc=0
+  _lookup_reset
+  rc=0
+  raw="$(coder_cmd list -o json 2>&1)" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    LOOKUP_STATUS="error"
+    LOOKUP_ERROR="list_json_failed:$rc"
+    return 0
+  fi
+  # Parse: print STATUS|id|owner_id|template_id or STATUS|reason
+  local parsed
+  parsed="$(
+    LOOKUP_JSON="$raw" python3 -c '
+import json,os,sys
+base=sys.argv[1]
+raw=os.environ.get("LOOKUP_JSON","")
+try:
+  d=json.loads(raw)
+except Exception as e:
+  print("error|json_parse:"+type(e).__name__)
+  raise SystemExit(0)
+if not isinstance(d, list):
+  print("error|json_not_list")
+  raise SystemExit(0)
+matches=[w for w in d if isinstance(w, dict) and w.get("name")==base]
+if len(matches)==0:
+  print("absent|")
+  raise SystemExit(0)
+if len(matches)>1:
+  print("error|ambiguous_name")
+  raise SystemExit(0)
+w=matches[0]
+wid=w.get("id") or ""
+oid=w.get("owner_id") or ""
+tid=w.get("template_id") or ""
+if not wid:
+  print("error|missing_id_field")
+  raise SystemExit(0)
+print("found|%s|%s|%s" % (wid, oid, tid))
+' "$base" 2>/dev/null
+  )" || parsed="error|python_failed"
+  case "$parsed" in
+    found\|*)
+      LOOKUP_STATUS="found"
+      LOOKUP_ID="$(printf '%s' "$parsed" | cut -d'|' -f2)"
+      LOOKUP_OWNER_ID="$(printf '%s' "$parsed" | cut -d'|' -f3)"
+      LOOKUP_TEMPLATE_ID="$(printf '%s' "$parsed" | cut -d'|' -f4)"
+      ;;
+    absent\|*)
+      LOOKUP_STATUS="absent"
+      ;;
+    error\|*)
+      LOOKUP_STATUS="error"
+      LOOKUP_ERROR="$(printf '%s' "$parsed" | cut -d'|' -f2-)"
+      ;;
+    *)
+      LOOKUP_STATUS="error"
+      LOOKUP_ERROR="unexpected_lookup_result"
+      ;;
+  esac
+}
+
+lookup_template_by_name() {
+  local name="$1"
+  local raw rc=0
+  _lookup_reset
+  rc=0
+  raw="$(coder_cmd templates list -o json 2>&1)" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    LOOKUP_STATUS="error"
+    LOOKUP_ERROR="templates_list_json_failed:$rc"
+    return 0
+  fi
+  local parsed
+  parsed="$(
+    LOOKUP_JSON="$raw" python3 -c '
+import json,os,sys
 name=sys.argv[1]
-d=json.load(sys.stdin)
+raw=os.environ.get("LOOKUP_JSON","")
+try:
+  d=json.loads(raw)
+except Exception as e:
+  print("error|json_parse:"+type(e).__name__)
+  raise SystemExit(0)
+if not isinstance(d, list):
+  print("error|json_not_list")
+  raise SystemExit(0)
+matches=[]
 for item in d:
-  t=item.get("Template", item)
-  if t.get("name")==name:
-    print(t.get("id",""))
-    raise SystemExit(0)
-raise SystemExit(1)
-' "$name"
+  t=item.get("Template", item) if isinstance(item, dict) else {}
+  if isinstance(t, dict) and t.get("name")==name:
+    matches.append(t)
+if len(matches)==0:
+  print("absent|")
+  raise SystemExit(0)
+if len(matches)>1:
+  print("error|ambiguous_name")
+  raise SystemExit(0)
+t=matches[0]
+tid=t.get("id") or ""
+oid=t.get("created_by_id") or ""
+if not tid:
+  print("error|missing_id_field")
+  raise SystemExit(0)
+print("found|%s|%s|" % (tid, oid))
+' "$name" 2>/dev/null
+  )" || parsed="error|python_failed"
+  case "$parsed" in
+    found\|*)
+      LOOKUP_STATUS="found"
+      LOOKUP_ID="$(printf '%s' "$parsed" | cut -d'|' -f2)"
+      LOOKUP_OWNER_ID="$(printf '%s' "$parsed" | cut -d'|' -f3)"
+      ;;
+    absent\|*)
+      LOOKUP_STATUS="absent"
+      ;;
+    error\|*)
+      LOOKUP_STATUS="error"
+      LOOKUP_ERROR="$(printf '%s' "$parsed" | cut -d'|' -f2-)"
+      ;;
+    *)
+      LOOKUP_STATUS="error"
+      LOOKUP_ERROR="unexpected_lookup_result"
+      ;;
+  esac
+}
+
+# Back-compat helpers used by require_owned_* (die on error; empty on absent).
+template_id_by_name() {
+  lookup_template_by_name "$1"
+  case "$LOOKUP_STATUS" in
+    found) printf '%s\n' "$LOOKUP_ID" ;;
+    absent) return 1 ;;
+    *) die "template lookup error for $1: ${LOOKUP_ERROR:-unknown}" ;;
+  esac
 }
 
 workspace_id_by_name() {
-  local name="$1"
-  local base="${name##*/}"
-  coder_cmd list -o json 2>/dev/null | python3 -c '
-import json,sys
-base=sys.argv[1]
-d=json.load(sys.stdin)
-for w in d:
-  if w.get("name")==base:
-    print(w.get("id",""))
-    raise SystemExit(0)
-raise SystemExit(1)
-' "$base"
+  lookup_workspace_by_name "$1"
+  case "$LOOKUP_STATUS" in
+    found) printf '%s\n' "$LOOKUP_ID" ;;
+    absent) return 1 ;;
+    *) die "workspace lookup error for $1: ${LOOKUP_ERROR:-unknown}" ;;
+  esac
 }
 
 workspace_owner_id_by_name() {
-  local name="$1"
-  local base="${name##*/}"
-  coder_cmd list -o json 2>/dev/null | python3 -c '
+  lookup_workspace_by_name "$1"
+  case "$LOOKUP_STATUS" in
+    found) printf '%s\n' "$LOOKUP_OWNER_ID" ;;
+    absent) return 1 ;;
+    *) die "workspace lookup error for $1: ${LOOKUP_ERROR:-unknown}" ;;
+  esac
+}
+
+# Verify live deployment URL matches the recorded CODER_URL (if set).
+# Returns 0 on match / nothing recorded; 1 on mismatch or unreadable live URL.
+verify_recorded_deployment() {
+  local recorded live
+  recorded="$(owned_get CODER_URL)"
+  [[ -n "$recorded" ]] || return 0
+  live="$(coder_cmd whoami -o json 2>/dev/null | python3 -c '
 import json,sys
-base=sys.argv[1]
-d=json.load(sys.stdin)
-for w in d:
-  if w.get("name")==base:
-    print(w.get("owner_id",""))
-    raise SystemExit(0)
-raise SystemExit(1)
-' "$base"
+try:
+  d=json.load(sys.stdin)
+  if isinstance(d, list): d=d[0]
+  print(d.get("url") or "")
+except Exception:
+  print("")
+' 2>/dev/null || true)"
+  if [[ -z "$live" ]]; then
+    warn "could not resolve live CODER_URL from whoami"
+    return 1
+  fi
+  if [[ "$live" != "$recorded" ]]; then
+    warn "deployment URL mismatch: recorded=$recorded live=$live"
+    return 1
+  fi
+  return 0
 }
 
 # Build a unique acceptance resource name within Coder's length limit.

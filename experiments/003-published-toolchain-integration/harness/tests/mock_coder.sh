@@ -56,6 +56,10 @@ EOF
       exit 1
     fi
     if [[ "$json_mode" -eq 1 ]]; then
+      if [[ -f "$STATE/fail_list_json" ]]; then
+        echo "mock: list -o json failed" >&2
+        exit 1
+      fi
       python3 - "$STATE" "$OWNER_ID" "$OWNER_NAME" <<'PY'
 import json,sys,hashlib,os
 state, owner_id, owner_name = sys.argv[1:4]
@@ -73,15 +77,20 @@ out=[{
 ws_dir=os.path.join(state,"workspaces")
 for name in sorted(os.listdir(ws_dir)):
   path=os.path.join(ws_dir,name)
-  if os.path.isfile(path):
-    out.append({
-      "id": fid(name),
-      "name": name,
-      "owner_id": owner_id,
-      "owner_name": owner_name,
-      "template_id": fid("tpl"),
-      "template_name": "mock",
-    })
+  if not os.path.isfile(path) or name.endswith(".template"):
+    continue
+  tpl_name="mock"
+  tpl_path=os.path.join(ws_dir, name+".template")
+  if os.path.isfile(tpl_path):
+    tpl_name=open(tpl_path,encoding="utf-8").read().strip() or "mock"
+  out.append({
+    "id": fid(name),
+    "name": name,
+    "owner_id": owner_id,
+    "owner_name": owner_name,
+    "template_id": fid(tpl_name),
+    "template_name": tpl_name,
+  })
 print(json.dumps(out))
 PY
     else
@@ -104,6 +113,10 @@ PY
           exit 1
         fi
         if [[ "$json_mode" -eq 1 ]]; then
+          if [[ -f "$STATE/fail_templates_list_json" ]]; then
+            echo "mock: templates list -o json failed" >&2
+            exit 1
+          fi
           python3 - "$STATE" "$OWNER_ID" "$OWNER_NAME" <<'PY'
 import json,sys,hashlib,os
 state, owner_id, owner_name = sys.argv[1:4]
@@ -168,11 +181,23 @@ PY
     ;;
   create)
     name="${1:-}"
+    shift || true
+    tpl_for_ws=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --template) tpl_for_ws="${2:-}"; shift 2 || true ;;
+        --template=*) tpl_for_ws="${1#--template=}"; shift ;;
+        *) shift ;;
+      esac
+    done
     if [[ -f "$STATE/fail_create" ]]; then
       echo "mock: create failed" >&2
       exit 1
     fi
     : >"$STATE/workspaces/$name"
+    if [[ -n "$tpl_for_ws" ]]; then
+      printf '%s\n' "$tpl_for_ws" >"$STATE/workspaces/${name}.template"
+    fi
     echo "created workspace $name"
     ;;
   delete)

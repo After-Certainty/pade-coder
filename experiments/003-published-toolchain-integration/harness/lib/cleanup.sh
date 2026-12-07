@@ -15,7 +15,14 @@ cleanup_owned() {
   local ws template ws_id tpl_id
   local rc=0
   local detail=()
-  local list_out list_rc tlist_out tlist_rc live_id
+
+  # Only operate when this process acquired its own run isolation.
+  if [[ "${OWNED_ACQUIRED:-0}" != "1" ]]; then
+    say "cleanup: skipped (run isolation not acquired by this process)"
+    CLEANUP_RESULT="ok_noop"
+    CLEANUP_DETAIL="owned_not_acquired"
+    return 0
+  fi
 
   ws="$(owned_get ACCEPTANCE_WORKSPACE)"
   template="$(owned_get ACCEPTANCE_TEMPLATE_NAME)"
@@ -34,59 +41,98 @@ cleanup_owned() {
     return 0
   fi
 
-  if [[ -n "$ws" ]]; then
+  # Refuse cleanup against a different deployment than the one that recorded ownership.
+  if ! verify_recorded_deployment; then
+    detail+=("deployment_mismatch")
+    rc=1
+    CLEANUP_DETAIL="$(IFS=,; echo "${detail[*]}")"
+    CLEANUP_RESULT="unverified_or_failed"
+    warn "cleanup: unfinished; ownership manifest retained at $OWNED_REGISTRY"
+    return 1
+  fi
+
+  # Never delete resources whose create/push was ambiguous / unproven.
+  if [[ "$(owned_get WORKSPACE_CREATE_AMBIGUOUS)" == "1" ]]; then
+    detail+=("workspace_create_ambiguous")
+    warn "cleanup: WORKSPACE_CREATE_AMBIGUOUS set; refusing delete — operator reconciliation required"
+    rc=1
+  fi
+  if [[ "$(owned_get TEMPLATE_PUSH_AMBIGUOUS)" == "1" ]]; then
+    detail+=("template_push_ambiguous")
+    warn "cleanup: TEMPLATE_PUSH_AMBIGUOUS set; refusing template delete — operator reconciliation required"
+    rc=1
+  fi
+
+  if [[ -n "$ws" && "$rc" -eq 0 ]]; then
     refuse_protected_workspace "$ws"
     if [[ -z "$ws_id" ]]; then
       detail+=("workspace_id_missing")
       warn "cleanup: no workspace server ID recorded; refusing delete-by-name"
       rc=1
     else
-      list_rc=0
-      list_out="$(coder_cmd list 2>&1)" || list_rc=$?
-      if [[ "$list_rc" -ne 0 ]]; then
-        detail+=("workspace_list_failed:$list_rc")
-        warn "cleanup: coder list failed; cannot verify/delete workspace safely"
-        rc=1
-      else
-        live_id="$(workspace_id_by_name "$ws" 2>/dev/null || true)"
-        if [[ -z "$live_id" ]]; then
+      lookup_workspace_by_name "$ws"
+      case "$LOOKUP_STATUS" in
+        error)
+          detail+=("workspace_lookup_error:${LOOKUP_ERROR}")
+          warn "cleanup: workspace JSON lookup failed ($LOOKUP_ERROR); retaining manifest (no further deletes)"
+          rc=1
+          # Fail closed: do not attempt template delete while workspace state is unknown.
+          CLEANUP_DETAIL="$(IFS=,; echo "${detail[*]}")"
+          CLEANUP_RESULT="unverified_or_failed"
+          warn "cleanup: unfinished; ownership manifest retained at $OWNED_REGISTRY"
+          say "cleanup: finished with failures ($CLEANUP_DETAIL)"
+          return 1
+          ;;
+        absent)
           say "cleanup: owned workspace already absent: $ws ($ws_id)"
           detail+=("workspace_already_absent")
-        elif [[ "$live_id" != "$ws_id" ]]; then
-          detail+=("workspace_id_mismatch:$live_id")
-          warn "cleanup: live ID $live_id != registered $ws_id; refusing delete"
-          rc=1
-        else
-          # Confirm owner if recorded.
-          if [[ -n "$(owned_get OWNER_USER_ID)" ]]; then
-            local live_owner
-            live_owner="$(workspace_owner_id_by_name "$ws" 2>/dev/null || true)"
-            if [[ -n "$live_owner" && "$live_owner" != "$(owned_get OWNER_USER_ID)" ]]; then
-              detail+=("workspace_owner_mismatch")
-              warn "cleanup: owner mismatch; refusing delete"
-              rc=1
-            fi
-          fi
-          if [[ "$rc" -eq 0 ]]; then
+          ;;
+        found)
+          if [[ "$LOOKUP_ID" != "$ws_id" ]]; then
+            detail+=("workspace_id_mismatch:$LOOKUP_ID")
+            warn "cleanup: live ID $LOOKUP_ID != registered $ws_id; refusing delete"
+            rc=1
+          elif [[ -n "$(owned_get OWNER_USER_ID)" && -n "$LOOKUP_OWNER_ID" \
+              && "$LOOKUP_OWNER_ID" != "$(owned_get OWNER_USER_ID)" ]]; then
+            detail+=("workspace_owner_mismatch")
+            warn "cleanup: owner mismatch; refusing delete"
+            rc=1
+          else
             say "cleanup: deleting workspace $ws id=$ws_id"
             if ! coder_cmd delete "$ws" --yes; then
               detail+=("workspace_delete_failed")
               warn "cleanup: workspace delete failed for $ws"
               rc=1
             else
-              live_id="$(workspace_id_by_name "$ws" 2>/dev/null || true)"
-              if [[ -n "$live_id" ]]; then
-                detail+=("workspace_still_listed")
-                warn "cleanup: owned workspace still listed after delete: $ws"
-                rc=1
-              else
-                say "cleanup: owned workspace gone"
-                detail+=("workspace_deleted:$ws_id")
-              fi
+              lookup_workspace_by_name "$ws"
+              case "$LOOKUP_STATUS" in
+                error)
+                  detail+=("workspace_postdelete_lookup_error:${LOOKUP_ERROR}")
+                  warn "cleanup: post-delete lookup failed; cannot confirm absence"
+                  rc=1
+                  ;;
+                found)
+                  detail+=("workspace_still_listed")
+                  warn "cleanup: owned workspace still listed after delete: $ws"
+                  rc=1
+                  ;;
+                absent)
+                  say "cleanup: owned workspace gone"
+                  detail+=("workspace_deleted:$ws_id")
+                  ;;
+                *)
+                  detail+=("workspace_postdelete_unknown")
+                  rc=1
+                  ;;
+              esac
             fi
           fi
-        fi
-      fi
+          ;;
+        *)
+          detail+=("workspace_lookup_unknown")
+          rc=1
+          ;;
+      esac
     fi
   fi
 
@@ -97,68 +143,94 @@ cleanup_owned() {
       warn "cleanup: no template server ID recorded; refusing delete-by-name"
       rc=1
     else
-      tlist_rc=0
-      tlist_out="$(coder_cmd templates list 2>&1)" || tlist_rc=$?
-      if [[ "$tlist_rc" -ne 0 ]]; then
-        detail+=("template_list_failed:$tlist_rc")
-        warn "cleanup: coder templates list failed; cannot verify/delete template safely"
-        rc=1
-      else
-        live_id="$(template_id_by_name "$template" 2>/dev/null || true)"
-        if [[ -z "$live_id" ]]; then
+      lookup_template_by_name "$template"
+      case "$LOOKUP_STATUS" in
+        error)
+          detail+=("template_lookup_error:${LOOKUP_ERROR}")
+          warn "cleanup: template JSON lookup failed ($LOOKUP_ERROR); retaining manifest"
+          rc=1
+          ;;
+        absent)
           say "cleanup: owned template already absent: $template ($tpl_id)"
           detail+=("template_already_absent")
-        elif [[ "$live_id" != "$tpl_id" ]]; then
-          detail+=("template_id_mismatch:$live_id")
-          warn "cleanup: live template ID $live_id != registered $tpl_id; refusing delete"
-          rc=1
-        else
-          say "cleanup: deleting template $template id=$tpl_id"
-          if ! coder_cmd templates delete "$template" --yes; then
-            detail+=("template_delete_failed")
-            warn "cleanup: template delete failed for $template"
+          ;;
+        found)
+          if [[ "$LOOKUP_ID" != "$tpl_id" ]]; then
+            detail+=("template_id_mismatch:$LOOKUP_ID")
+            warn "cleanup: live template ID $LOOKUP_ID != registered $tpl_id; refusing delete"
             rc=1
           else
-            live_id="$(template_id_by_name "$template" 2>/dev/null || true)"
-            if [[ -n "$live_id" ]]; then
-              detail+=("template_still_listed")
-              warn "cleanup: owned template still listed after delete: $template"
+            say "cleanup: deleting template $template id=$tpl_id"
+            if ! coder_cmd templates delete "$template" --yes; then
+              detail+=("template_delete_failed")
+              warn "cleanup: template delete failed for $template"
               rc=1
             else
-              say "cleanup: owned template gone"
-              detail+=("template_deleted:$tpl_id")
+              lookup_template_by_name "$template"
+              case "$LOOKUP_STATUS" in
+                error)
+                  detail+=("template_postdelete_lookup_error:${LOOKUP_ERROR}")
+                  warn "cleanup: post-delete template lookup failed; cannot confirm absence"
+                  rc=1
+                  ;;
+                found)
+                  detail+=("template_still_listed")
+                  warn "cleanup: owned template still listed after delete: $template"
+                  rc=1
+                  ;;
+                absent)
+                  say "cleanup: owned template gone"
+                  detail+=("template_deleted:$tpl_id")
+                  ;;
+                *)
+                  detail+=("template_postdelete_unknown")
+                  rc=1
+                  ;;
+              esac
             fi
           fi
-        fi
-      fi
+          ;;
+        *)
+          detail+=("template_lookup_unknown")
+          rc=1
+          ;;
+      esac
     fi
   fi
 
-  # Verify protected resources still present (best-effort; failure is warning + rc).
-  list_rc=0
-  list_out="$(coder_cmd list 2>&1)" || list_rc=$?
-  if [[ "$list_rc" -ne 0 ]] || ! printf '%s\n' "$list_out" | grep -q 'gcp-dev'; then
-    warn "gcp-dev not visible after cleanup — investigate (harness must not delete it)"
-    detail+=("gcp-dev_missing")
-    rc=1
-  else
-    say "cleanup: gcp-dev still present"
-  fi
-  tlist_rc=0
-  tlist_out="$(coder_cmd templates list 2>&1)" || tlist_rc=$?
-  if [[ "$tlist_rc" -ne 0 ]] || ! printf '%s\n' "$tlist_out" | awk 'NR>1 {print $1}' | grep -qx "$PROTECTED_TEMPLATE_NAME"; then
-    warn "gcp-development template missing after cleanup — investigate"
-    detail+=("gcp-development_missing")
-    rc=1
-  else
-    say "cleanup: gcp-development still present"
-  fi
+  # Verify protected resources still present via structured lookup (fail closed).
+  lookup_workspace_by_name "$PROTECTED_WORKSPACE_NAME"
+  case "$LOOKUP_STATUS" in
+    found) say "cleanup: gcp-dev still present" ;;
+    absent)
+      warn "gcp-dev not visible after cleanup — investigate (harness must not delete it)"
+      detail+=("gcp-dev_missing")
+      rc=1
+      ;;
+    *)
+      warn "gcp-dev lookup failed after cleanup ($LOOKUP_ERROR)"
+      detail+=("gcp-dev_lookup_error")
+      rc=1
+      ;;
+  esac
+  lookup_template_by_name "$PROTECTED_TEMPLATE_NAME"
+  case "$LOOKUP_STATUS" in
+    found) say "cleanup: gcp-development still present" ;;
+    absent)
+      warn "gcp-development template missing after cleanup — investigate"
+      detail+=("gcp-development_missing")
+      rc=1
+      ;;
+    *)
+      warn "gcp-development lookup failed after cleanup ($LOOKUP_ERROR)"
+      detail+=("gcp-development_lookup_error")
+      rc=1
+      ;;
+  esac
 
   CLEANUP_DETAIL="$(IFS=,; echo "${detail[*]}")"
   if [[ "$rc" -eq 0 ]]; then
     CLEANUP_RESULT="ok"
-    # Safe to clear staging/tmp only on verified success. Retain RUN_DIR/manifest
-    # archive by moving registry aside only after success — delete registry file.
     rm -rf "$STAGE_ROOT" "$TMP_ROOT"
     rm -f "$OWNED_REGISTRY"
     say "cleanup: finished (verified)"
@@ -166,7 +238,6 @@ cleanup_owned() {
   fi
 
   CLEANUP_RESULT="unverified_or_failed"
-  # Retain OWNED_REGISTRY for safe retry (per-run path; not truncated by peers).
   warn "cleanup: unfinished; ownership manifest retained at $OWNED_REGISTRY"
   say "cleanup: finished with failures ($CLEANUP_DETAIL)"
   return 1

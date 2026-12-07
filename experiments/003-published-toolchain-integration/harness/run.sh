@@ -27,6 +27,8 @@ TEMPLATE_NAME=""
 GATE_STATUS="incomplete"
 CLEANED=0
 SIGNAL_RECEIVED=""
+# Cleanup EXIT trap is installed only after exclusive run-dir acquisition.
+CLEANUP_TRAP_INSTALLED=0
 
 on_signal() {
   local sig="${1:-INT}"
@@ -47,7 +49,8 @@ on_exit() {
   if [[ "$GATE_STATUS" != "passed" ]]; then
     evidence_finalize "${GATE_STATUS}-exit_${rc}" "${WS_NAME:-}" || true
   fi
-  if [[ "$CLEANED" -eq 0 ]]; then
+  # Only cleanup when this process acquired its own run isolation.
+  if [[ "$CLEANED" -eq 0 && "${OWNED_ACQUIRED:-0}" == "1" ]]; then
     if cleanup_owned; then
       CLEANED=1
     else
@@ -60,9 +63,6 @@ on_exit() {
   fi
   exit "$rc"
 }
-trap 'on_signal INT' INT
-trap 'on_signal TERM' TERM
-trap on_exit EXIT
 
 run_probe() {
   local label="$1"
@@ -75,12 +75,17 @@ run_probe() {
   evidence_code "$(printf '%s\n' "$out" | sanitize_text)"
 }
 
-stamp="$(date -u +%Y%m%d%H%M%S)"
-
 say "=== Experiment 003 final live acceptance ==="
 
+# Acquire exclusive run directory BEFORE installing cleanup EXIT trap so a
+# rejected reuse cannot mutate another run's manifest.
 init_run_isolation
 owned_init
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+trap on_exit EXIT
+CLEANUP_TRAP_INSTALLED=1
+
 coder_preflight | tee "$TMP_ROOT/whoami.txt" >/dev/null
 owned_record_owner "$(cat "$TMP_ROOT/whoami.txt")"
 
