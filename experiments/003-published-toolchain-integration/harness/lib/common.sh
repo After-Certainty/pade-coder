@@ -12,9 +12,13 @@ EVIDENCE_DIR="${EVIDENCE_DIR:-$EXP003_DIR/evidence}"
 RUNS_ROOT="${RUNS_ROOT:-$EXP003_DIR/runs}"
 
 # Prefix only — concrete names are always per-run unique (see allocate_*).
-ACCEPTANCE_NAME_PREFIX="gcp-acceptance"
+# Coder template names must be <= 32 characters, so this is abbreviated from
+# the historical "gcp-acceptance" label while remaining clearly acceptance-scoped.
+ACCEPTANCE_NAME_PREFIX="gacc"
 PROTECTED_TEMPLATE_NAME="gcp-development"
 PROTECTED_WORKSPACE_NAME="gcp-dev"
+# Hard limit enforced by Coder for template names (keep workspaces in the same budget).
+ACCEPTANCE_NAME_MAX_LEN=32
 
 # Dogfood infra (unchanged broker/IAM).
 DOGFOOD_PROJECT_ID="${DOGFOOD_PROJECT_ID:-after-certainty}"
@@ -70,6 +74,7 @@ coder_timeout() {
 # Allocate a per-run directory tree so concurrent harnesses cannot clobber
 # each other's ownership manifest, stage, or tmp paths.
 # Always binds STAGE/TMP/OWNED_REGISTRY to RUN_DIR (overwrites shared defaults).
+# Exports paths so variant subprocesses inherit them.
 init_run_isolation() {
   local stamp rand
   stamp="$(date -u +%Y%m%d%H%M%S)"
@@ -80,6 +85,8 @@ init_run_isolation() {
   TMP_ROOT="$RUN_DIR/tmp"
   OWNED_REGISTRY="$RUN_DIR/owned-resources.env"
   EVIDENCE_BUF="$RUN_DIR/RUN.buf.md"
+  export RUN_ID RUN_DIR STAGE_ROOT TMP_ROOT OWNED_REGISTRY EVIDENCE_BUF EVIDENCE_DIR RUNS_ROOT
+  export CODER_BIN TIMEOUT_BIN
   mkdir -p "$STAGE_ROOT" "$TMP_ROOT" "$RUN_DIR" "$EVIDENCE_DIR"
   # Never truncate another run's registry — this path is unique per RUN_ID.
   if [[ -f "$OWNED_REGISTRY" ]]; then

@@ -49,6 +49,11 @@ push_acceptance_version() {
     --message "$message" \
     --variables-file "$vars_file" \
     --yes; then
+    # If the template never appeared, drop the pending name so cleanup is noop.
+    if ! template_exists "$template_name"; then
+      warn "push failed and template absent; clearing pending template name from registry"
+      owned_set "ACCEPTANCE_TEMPLATE_NAME" ""
+    fi
     die "templates push failed for $template_name@$version_name; fail closed (no delete by name alone)"
   fi
 

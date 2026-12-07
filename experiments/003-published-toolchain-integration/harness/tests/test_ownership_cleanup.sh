@@ -55,20 +55,18 @@ assert_fails "refuse protected workspace gcp-dev" refuse_protected_workspace "gc
 assert_fails "refuse protected template gcp-development" refuse_protected_template "gcp-development"
 assert_fails "refuse non-acceptance workspace name" refuse_protected_workspace "other-ws"
 
-name="$(allocate_acceptance_template_name "$stamp")"
+name="$(allocate_acceptance_template_name)"
 : >"$MOCK_CODER_STATE/templates/$name"
-assert_fails "allocate refuses when name already exists after race" \
-  bash -c "source '$HARNESS_DIR/lib/coder.sh'; template_exists '$name' && die collision"
 # Direct collision on register:
 owned_init
 assert_fails "register colliding template" register_acceptance_template "$name"
 
-# Fresh allocate should succeed (random suffix).
-name2="$(allocate_acceptance_template_name "$stamp")"
-if [[ "$name2" == ${ACCEPTANCE_NAME_PREFIX}-${stamp}-* && "$name2" != "$name" ]]; then
-  pass "allocate unique template name with random suffix"
+# Fresh allocate should succeed (random suffix) and stay within Coder length limit.
+name2="$(allocate_acceptance_template_name)"
+if [[ "$name2" == ${ACCEPTANCE_NAME_PREFIX}-* && "$name2" != "$name" && ${#name2} -le ACCEPTANCE_NAME_MAX_LEN ]]; then
+  pass "allocate unique template name within ${ACCEPTANCE_NAME_MAX_LEN} chars"
 else
-  fail "allocate unique template name with random suffix (got $name2)"
+  fail "allocate unique template name within ${ACCEPTANCE_NAME_MAX_LEN} chars (got $name2 len=${#name2})"
 fi
 
 # --- Ownership + server IDs -------------------------------------------------
@@ -87,15 +85,14 @@ assert_fails "push without registered template fails" \
 assert_fails "require_owned_workspace without registration" \
   require_owned_workspace "gcp-acceptance-x"
 
-stamp3="owned$$"
-tname="$(allocate_acceptance_template_name "$stamp3")"
+tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
 coder_cmd templates push "$tname" --directory "$work2" --name v1 --message m --variables-file /dev/null --yes >/dev/null
 # Simulate push_acceptance_version ID capture:
 tid="$(template_id_by_name "$tname")"
 owned_set ACCEPTANCE_TEMPLATE_ID "$tid"
 owned_set TEMPLATE_PUSHED 1
-wname="$(allocate_acceptance_workspace_name "$stamp3")"
+wname="$(allocate_acceptance_workspace_name)"
 create_acceptance_workspace "$wname" "v1"
 [[ -n "$(owned_get ACCEPTANCE_WORKSPACE_ID)" ]] && pass "workspace server ID recorded" || fail "workspace server ID recorded"
 assert_ok "require_owned_workspace after create+ID" require_owned_workspace "$wname"
@@ -128,12 +125,11 @@ source "$HARNESS_DIR/lib/template.sh"
 source "$HARNESS_DIR/lib/cleanup.sh"
 owned_init
 owned_record_owner "$(coder_cmd whoami)"
-stamp4="cleanfail$$"
-tname="$(allocate_acceptance_template_name "$stamp4")"
+tname="$(allocate_acceptance_template_name)"
 register_acceptance_template "$tname"
 coder_cmd templates push "$tname" >/dev/null
 owned_set ACCEPTANCE_TEMPLATE_ID "$(template_id_by_name "$tname")"
-wname="$(allocate_acceptance_workspace_name "$stamp4")"
+wname="$(allocate_acceptance_workspace_name)"
 create_acceptance_workspace "$wname" "v1"
 : >"$MOCK_CODER_STATE/fail_list"
 set +e
@@ -165,7 +161,7 @@ source "$HARNESS_DIR/lib/common.sh"
 source "$HARNESS_DIR/lib/coder.sh"
 source "$HARNESS_DIR/lib/cleanup.sh"
 owned_init
-owned_set ACCEPTANCE_WORKSPACE "gcp-acceptance-noid"
+owned_set ACCEPTANCE_WORKSPACE "gacc-noid"
 # no ID
 set +e
 cleanup_owned

@@ -216,30 +216,48 @@ raise SystemExit(1)
 ' "$base"
 }
 
-# Allocate a unique acceptance template name; refuse collision.
-allocate_acceptance_template_name() {
-  local stamp="$1"
-  local rand
-  rand="$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
-  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}-${rand}"
-  refuse_protected_template "$name"
-  if template_exists "$name"; then
-    die "template name collision: $name already exists; refusing to mutate"
+# Build a unique acceptance resource name within Coder's length limit.
+# stamp arg is ignored for length; we use compact UTC + random hex.
+allocate_acceptance_name() {
+  local kind="$1" # template|workspace (for error text only)
+  local short_stamp rand name
+  short_stamp="$(date -u +%y%m%d%H%M)" # 10 chars
+  rand="$(python3 -c 'import secrets; print(secrets.token_hex(3))')" # 6 chars
+  name="${ACCEPTANCE_NAME_PREFIX}-${short_stamp}-${rand}"
+  if (( ${#name} > ACCEPTANCE_NAME_MAX_LEN )); then
+    die "generated $kind name exceeds ${ACCEPTANCE_NAME_MAX_LEN} chars: $name (${#name})"
   fi
   printf '%s\n' "$name"
 }
 
+# Allocate a unique acceptance template name; refuse collision.
+allocate_acceptance_template_name() {
+  local name
+  # Retry a few times on the unlikely random collision.
+  local i
+  for i in 1 2 3 4 5; do
+    name="$(allocate_acceptance_name template)"
+    refuse_protected_template "$name"
+    if ! template_exists "$name"; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  die "template name collision after retries (last=$name); refusing to mutate"
+}
+
 # Allocate a unique acceptance workspace name; refuse collision.
 allocate_acceptance_workspace_name() {
-  local stamp="$1"
-  local rand
-  rand="$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
-  local name="${ACCEPTANCE_NAME_PREFIX}-${stamp}-${rand}"
-  refuse_protected_workspace "$name"
-  if workspace_listed "$name"; then
-    die "workspace name collision: $name already exists; refusing to mutate"
-  fi
-  printf '%s\n' "$name"
+  local name i
+  for i in 1 2 3 4 5; do
+    name="$(allocate_acceptance_name workspace)"
+    refuse_protected_workspace "$name"
+    if ! workspace_listed "$name"; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  die "workspace name collision after retries (last=$name); refusing to mutate"
 }
 
 write_trusted_rc_vars() {

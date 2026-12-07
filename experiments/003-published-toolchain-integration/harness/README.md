@@ -1,9 +1,11 @@
 # Experiment 003 final acceptance harness
 
 Mac-side Coder CLI harness that provisions an isolated **per-run unique**
-`gcp-acceptance-<stamp>` template and workspace, closes the four remaining
-Experiment 003 live gates, writes sanitized evidence under `../evidence/`, and
-deletes only experiment-owned resources (ID registry; no name fallback).
+`gacc-<stamp>-<rand>` template and workspace (Coder template names must be
+≤32 characters; abbreviated from the historical `gcp-acceptance` label), closes
+the four remaining Experiment 003 live gates, writes sanitized evidence under
+`../evidence/`, and deletes only experiment-owned resources (ID registry; no
+name fallback).
 
 ## Safety
 

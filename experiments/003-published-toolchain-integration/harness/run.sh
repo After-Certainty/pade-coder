@@ -89,9 +89,10 @@ coder_cmd list | tee "$TMP_ROOT/coder-list-before.txt" >/dev/null
 grep -q 'gcp-dev' "$TMP_ROOT/coder-list-before.txt" \
   || warn "gcp-dev not listed before harness (still will not create/delete it)"
 
-# Per-run unique names (stamp + random); refuse collisions before any mutation.
-TEMPLATE_NAME="$(allocate_acceptance_template_name "$stamp")"
-WS_NAME="$(allocate_acceptance_workspace_name "$stamp")"
+# Per-run unique names (compact stamp + random; Coder template name <= 32);
+# refuse collisions before any mutation.
+TEMPLATE_NAME="$(allocate_acceptance_template_name)"
+WS_NAME="$(allocate_acceptance_workspace_name)"
 register_acceptance_template "$TEMPLATE_NAME"
 
 say "workspace=$WS_NAME template=$TEMPLATE_NAME run=$RUN_ID"
