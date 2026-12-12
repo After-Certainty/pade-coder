@@ -55,7 +55,7 @@ wait_dev_tools() {
       command -v go >/dev/null || exit 1
       command -v node >/dev/null || exit 1
       command -v python >/dev/null || exit 1
-      pade --version 2>/dev/null | grep -q "v0.4.2" || exit 1
+      pade --version 2>/dev/null | grep -q "v0.4.3" || exit 1
       rc --version 2>/dev/null | grep -q "v0.6.3" || exit 1
       rc-pade --version 2>/dev/null | grep -q "v0.1.0" || exit 1
       echo DEV_TOOLS_OK

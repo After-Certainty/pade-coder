@@ -25,7 +25,7 @@ After startup scripts finish:
 - [ ] `cursor-agent --version` and `agent --version`
 - [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
 - [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)
-- [ ] `pade --version` reports `v0.4.2` (Registry module with template override)
+- [ ] `pade --version` reports `v0.4.3` (Registry module with template override)
 - [ ] `tmux -V` / `jq --version` / `rg --version` / `fd --version`
 - [ ] With Docker enabled: `docker version` and `docker compose version`
 - [ ] With Docker disabled: `docker` not required / not installed

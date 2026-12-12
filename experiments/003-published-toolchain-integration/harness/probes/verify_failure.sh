@@ -104,7 +104,7 @@ set -e
 [[ "$unbound_rc" -ne 0 ]] || die "previously authorized capability unexpectedly resolved"
 printf '%s\n' "$unbound_err" | grep -q 'UNBOUND_CHILD_RAN' \
   && die "unbound capability child ran"
-# Require the actual local unbound diagnostic (PADE v0.4.2).
+# Require the actual local unbound diagnostic (PADE v0.4.3).
 printf '%s\n' "$unbound_err" | grep -Eq 'has no local binding' \
   || die "expected PADE 'has no local binding' diagnostic for unbound capability"
 echo "UNBOUND_CAPABILITY_REJECTED"

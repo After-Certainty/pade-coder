@@ -12,6 +12,18 @@ those strengthen subsequent runs without rewriting the historical gate record.
 Dogfood checkpoint evidence from 2026-12-06 on `gcp-dev` remains below for
 provenance.
 
+### Later Consumer pin (2026-12-12)
+
+PADE **v0.4.3** is now the maintained template/module Consumer default. That
+release adds workload identity discovery and does not change the broker
+protocol. On 2026-12-12, `gcp-dev` installed checksum-verified released
+`pade` v0.4.3 (`da6ffc9`), kept explicit `identity: gce`, detected GCE
+identity without minting credentials during `--detect`, and proved
+`github.repo.read` authorize / `github.repo.write` deny against the currently
+deployed broker. Codex and Cursor Agent both invoked the same Consumer and
+`PADE_BINDINGS`. This note is additional dated evidence. It does **not**
+rewrite the 2026-12-06 / 2026-12-07 v0.4.2 Experiment 003 live records.
+
 Do **not** treat this directory as a second independent live provenance trail
 for the published-vocabulary handoff. Canonical producer evidence (checkpoints,
 digests, producer-bundle) lives in

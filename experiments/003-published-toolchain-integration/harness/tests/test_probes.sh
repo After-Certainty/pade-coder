@@ -37,7 +37,7 @@ EOF
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "\$1" == "--version" ]]; then
-  echo "pade version v0.4.2 (test)"
+  echo "pade version v0.4.3 (test)"
   exit 0
 fi
 if [[ "\$1" == "validate" ]]; then exit 0; fi
@@ -123,7 +123,7 @@ capabilities:
 EOF
 cat >"$work_r/bin/pade" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
+if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.3 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
 echo "PADE_EXEC_REACHED" >&2
 exit 99
@@ -142,7 +142,7 @@ fi
 
 cat >"$work_r/bin/pade" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
+if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.3 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == "--" ]]; then shift; break; fi
@@ -213,7 +213,7 @@ touch "$work_v/.coder-modules/after-certainty/rc-trusted-bindings/logs/run.log"
 mkdir -p "$work_v/bin"
 cat >"$work_v/bin/pade" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
+if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.3 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
 echo 'capability "github.repo.read" has no local binding' >&2
 exit 1
@@ -248,7 +248,7 @@ fi
 # Unbound without 'has no local binding' must fail
 cat >"$work_v/bin/pade" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.2 (test)"; exit 0; fi
+if [[ "${1:-}" == "--version" ]]; then echo "pade version v0.4.3 (test)"; exit 0; fi
 if [[ "${1:-}" == "validate" ]]; then exit 0; fi
 echo "some other failure" >&2
 exit 1

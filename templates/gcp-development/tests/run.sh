@@ -333,10 +333,10 @@ else
   fail "Go 1.27.4 pin missing"
 fi
 
-if rg -n 'pade_version\s*=\s*"v0\.4\.2"' pade.tf > /dev/null; then
-  pass "template overrides PADE Consumer to v0.4.2"
+if rg -n 'pade_version\s*=\s*"v0\.4\.3"' pade.tf > /dev/null; then
+  pass "template overrides PADE Consumer to v0.4.3"
 else
-  fail "pade_version must be v0.4.2 in the maintained template"
+  fail "pade_version must be v0.4.3 in the maintained template"
 fi
 
 if rg -n 'rc_input_ext_common_b64|rc_input_ext_env_b64|rc_input_ext_ga_b64' pade.tf; then

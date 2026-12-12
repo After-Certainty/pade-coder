@@ -100,7 +100,7 @@ Installed at start (non-blocking for login):
 | Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
 | rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
 | rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
-| PADE Consumer                                   | Registry module override                      | `v0.4.2`                                     |
+| PADE Consumer                                   | Registry module override                      | `v0.4.3`                                     |
 | Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
 | code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
 | VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
@@ -154,18 +154,19 @@ module "pade" {
   version = "1.0.0"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.2"
+  pade_version        = "v0.4.3"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = var.pade_broker_capabilities # forced [] when RC enabled
 }
 ```
 
-`pade_version = "v0.4.2"` is an intentional security override relative to the
-Registry module's published default (`v0.4.1`) and Exp016's live-proven Consumer
-pin. Consumer-side dogfood (2026-12-06) and the Experiment 003 final harness
-(2026-12-07) proved authorize/deny with `v0.4.2` and closed the remaining live
-acceptance gates.
+`pade_version = "v0.4.3"` is an intentional override relative to the Registry
+module's published default (`v0.4.1`). Historical Experiment 003 live acceptance
+used `v0.4.2`. A separate 2026-12-12 `gcp-dev` dogfood proved GCE identity
+detection and authorize/deny with `v0.4.3` against the currently deployed
+broker. Codex and Cursor Agent on this template use the same GCE runtime
+identity; neither agent is a PADE identity provider.
 
 `modules/rc-pade-bindings` remains git-pinned (not published to the Registry):
 
