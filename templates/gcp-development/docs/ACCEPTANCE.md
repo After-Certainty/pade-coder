@@ -22,6 +22,7 @@ After startup scripts finish:
 - [ ] `node --version` / `npm --version` / `python --version` / `pnpm --version` / `uv --version`
 - [ ] `go version` reports `go1.27.4` (shared checksummed toolchain)
 - [ ] `codex --version`
+- [ ] Codex workspace permissions: `$HOME/.codex/config.toml` selects a workspace profile that can write `$HOME/src`, reach GCE metadata, and run `pade`, without `danger-full-access` or an approval bypass. Existing `auth.json`, model, and approval preferences remain. See the Codex permission note below.
 - [ ] `cursor-agent --version` and `agent --version`
 - [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
 - [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)
@@ -31,6 +32,28 @@ After startup scripts finish:
 - [ ] With Docker disabled: `docker` not required / not installed
 - [ ] Interactive Bash has Mise on `PATH` (`type node`, `type python`)
 - [ ] Cursor and Codex CLIs accept interactive login (no embedded credentials)
+
+## Codex permission provisioning
+
+This PR does not recreate a fresh GCE workspace. Deterministic coverage is
+`./tests/codex_permissions.sh`, which is also invoked from `./tests/run.sh`.
+
+On the existing `gcp-dev` host, Codex 0.174.0 sandbox probes used an isolated
+`CODEX_HOME` and did not rewrite the live user config or `auth.json`:
+
+- A config that only set legacy `sandbox_mode = "workspace-write"` plus
+  `[sandbox_workspace_write]` did not make `codex sandbox` writable and did not
+  allow GCE metadata HTTP.
+- The provisioned `gce-workspace` profile allowed a write under the test
+  `$HOME/src`, denied a write outside that root, returned HTTP 200 for the GCE
+  metadata hostname endpoint, and ran `pade --version`.
+- `codex doctor` on the live session still reports the already-present user
+  config. That live file is not the fresh-workspace provisioned result.
+
+A newly created workspace from this template still needs the live checklist
+above after the development startup script finishes. Until that recreate
+happens, treat the isolated-home sandbox probes as host evidence, not as a
+fresh-workspace acceptance pass.
 
 ## Coder access and egress
 

@@ -18,6 +18,7 @@ resource "coder_script" "development" {
     local.user_script_header,
     local.download_script,
     local.go_toolchain_script,
+    file("${path.module}/scripts/codex-permissions.sh"),
     file("${path.module}/scripts/development.sh"),
   ])
 }

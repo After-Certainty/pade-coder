@@ -96,7 +96,7 @@ Installed at start (non-blocking for login):
 | Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15` (self-update disabled)         |
 | Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                 | see [`scripts/mise.toml`](scripts/mise.toml) |
 | Go                                              | Shared SHA-pinned tarball                     | `1.27.4`                                     |
-| Codex CLI                                       | SHA-pinned release                            | `0.174.0`                                    |
+| Codex CLI                                       | SHA-pinned release plus workspace-user permission profile | `0.174.0`                                    |
 | Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
 | rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
 | rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
@@ -118,6 +118,18 @@ verification and is not treated as equivalent to the Exp016 handoff verifier
 
 Personal tokens and provider credentials are not embedded. Authenticate
 interactively for `gh`, Codex, and Cursor Agent as needed.
+
+After the Codex binary is installed, the development startup script provisions
+workspace-user Codex 0.174.0 permissions in `$CODEX_HOME/config.toml`
+(`$HOME/.codex` by default). A fresh config selects the `gce-workspace`
+permission profile, which extends `:workspace`, adds `$HOME/src` as a workspace
+root, and enables command network access so GCE metadata and PADE can run
+inside the sandbox. The provisioner keeps `approval_policy = "on-request"` when
+unset, preserves existing model, login, approval, and project preferences, and
+does not write `auth.json`. It does not set `danger-full-access` or an approval
+bypass. Managed `requirements.toml` and `managed_config.toml` restrictions are
+left in force. This configuration stays in the GCE template; the reusable
+Registry PADE module does not install Codex or write Codex permissions.
 
 ## Operations
 
