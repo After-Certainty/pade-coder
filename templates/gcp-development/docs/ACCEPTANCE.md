@@ -22,7 +22,7 @@ After startup scripts finish:
 - [ ] `node --version` / `npm --version` / `python --version` / `pnpm --version` / `uv --version`
 - [ ] `go version` reports `go1.27.4` (shared checksummed toolchain)
 - [ ] `codex --version`
-- [ ] Codex workspace permissions: `$HOME/.codex/config.toml` selects a workspace profile that can write `$HOME/src`, reach GCE metadata, and run `pade`, without `danger-full-access` or an approval bypass. Existing `auth.json`, model, and approval preferences remain. See the Codex permission note below.
+- [ ] Codex workspace permissions: `$HOME/.codex/config.toml` selects the template `gce-workspace` profile that can write `$HOME/src`, reach GCE metadata, and run `pade`, without `danger-full-access` or an approval bypass. Existing `auth.json`, model, approval preferences, custom profiles, and managed restrictions remain. See the Codex permission note below.
 - [ ] `cursor-agent --version` and `agent --version`
 - [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
 - [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)

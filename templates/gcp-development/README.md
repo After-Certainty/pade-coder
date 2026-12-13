@@ -89,21 +89,21 @@ Set when the template is configured (not per workspace):
 
 Installed at start (non-blocking for login):
 
-| Tool                                            | Mechanism                                     | Pin                                          |
-| ----------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
-| git, gh, jq, ripgrep, fd, tmux, build-essential | apt                                           | Debian packages                              |
-| curl, unzip, xz-utils, pkg-config               | apt                                           | Debian packages                              |
-| Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15` (self-update disabled)         |
-| Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                 | see [`scripts/mise.toml`](scripts/mise.toml) |
-| Go                                              | Shared SHA-pinned tarball                     | `1.27.4`                                     |
+| Tool                                            | Mechanism                                                 | Pin                                          |
+| ----------------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| git, gh, jq, ripgrep, fd, tmux, build-essential | apt                                                       | Debian packages                              |
+| curl, unzip, xz-utils, pkg-config               | apt                                                       | Debian packages                              |
+| Mise                                            | SHA-pinned binary + Bash activation                       | `v2026.11.15` (self-update disabled)         |
+| Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                             | see [`scripts/mise.toml`](scripts/mise.toml) |
+| Go                                              | Shared SHA-pinned tarball                                 | `1.27.4`                                     |
 | Codex CLI                                       | SHA-pinned release plus workspace-user permission profile | `0.174.0`                                    |
-| Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
-| rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
-| rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
-| PADE Consumer                                   | Registry module override                      | `v0.4.3`                                     |
-| Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
-| code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
-| VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
+| Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`)             | `2026.12.04-3564be9`                         |
+| rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release                     | `v0.6.3`                                     |
+| rc-pade                                         | Always-on SHA-pinned release sync unit                    | `v0.1.0`                                     |
+| PADE Consumer                                   | Registry module override                                  | `v0.4.3`                                     |
+| Docker + Compose                                | Optional apt (official Docker repo)                       | when `enable_docker`                         |
+| code-server                                     | Registry module `1.6.0`                                   | install `4.123.0`                            |
+| VS Code Web                                     | Registry module `2.0.0`                                   | commit `fd90a6de…`                           |
 
 Registry modules are used for region, published PADE, and optional browser IDEs.
 Mise, language runtimes, Codex, Cursor Agent, `rc`, `rc-pade`, and host Docker
@@ -121,15 +121,20 @@ interactively for `gh`, Codex, and Cursor Agent as needed.
 
 After the Codex binary is installed, the development startup script provisions
 workspace-user Codex 0.174.0 permissions in `$CODEX_HOME/config.toml`
-(`$HOME/.codex` by default). A fresh config selects the `gce-workspace`
-permission profile, which extends `:workspace`, adds `$HOME/src` as a workspace
-root, and enables command network access so GCE metadata and PADE can run
-inside the sandbox. The provisioner keeps `approval_policy = "on-request"` when
-unset, preserves existing model, login, approval, and project preferences, and
-does not write `auth.json`. It does not set `danger-full-access` or an approval
-bypass. Managed `requirements.toml` and `managed_config.toml` restrictions are
-left in force. This configuration stays in the GCE template; the reusable
-Registry PADE module does not install Codex or write Codex permissions.
+(`$HOME/.codex` by default). A fresh config selects the template-owned
+`gce-workspace` permission profile, which extends `:workspace`, adds `$HOME/src`
+as a workspace root, and enables command network access so GCE metadata and
+PADE can run inside the sandbox. The provisioner keeps
+`approval_policy = "on-request"` when unset, preserves existing model, login,
+approval, and project preferences, and does not write `auth.json`. It does not
+set `danger-full-access` or an approval bypass. Custom profiles, managed
+defaults, explicit denials, and legacy sandbox exclusions are left unchanged;
+startup reports a conflict instead of widening them. Config writes use a unique
+same-directory temp file, mode `0600` or a stricter existing mode, and an
+atomic replace. Managed `requirements.toml` and `managed_config.toml`
+restrictions stay in force. This configuration stays in the GCE template; the
+reusable Registry PADE module does not install Codex or write Codex
+permissions.
 
 ## Operations
 
