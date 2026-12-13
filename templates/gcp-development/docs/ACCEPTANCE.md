@@ -38,7 +38,9 @@ After startup scripts finish:
 This PR does not recreate a fresh GCE workspace. Deterministic coverage is
 `./tests/codex_permissions.sh`, which is also invoked from `./tests/run.sh`.
 The false-root sandbox probe creates `outside-work` before `cd`, requires the
-`cd` to succeed, and asserts the probe cwd.
+`cd` to succeed, and asserts the probe cwd. Fresh user configs are not written
+when a managed permission profile already exists or requirements allow only
+read-only mode.
 
 On the existing `gcp-dev` host, Codex 0.174.0 sandbox probes used an isolated
 `CODEX_HOME` and did not rewrite the live user config or `auth.json`:

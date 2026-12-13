@@ -77,6 +77,8 @@ custom_home="$(mktemp -d "$HOME/.cache/codex-perm-custom.XXXXXX")"
 false_root_home="$(mktemp -d "$HOME/.cache/codex-perm-false.XXXXXX")"
 same_name_home="$(mktemp -d "$HOME/.cache/codex-perm-same.XXXXXX")"
 managed_ro_home="$(mktemp -d "$HOME/.cache/codex-perm-mro.XXXXXX")"
+managed_same_home="$(mktemp -d "$HOME/.cache/codex-perm-msame.XXXXXX")"
+readonly_req_home="$(mktemp -d "${TMPDIR:-/tmp}/codex-perm-roreq.XXXXXX")"
 legacy_home="$(mktemp -d "${TMPDIR:-/tmp}/codex-perm-legacy.XXXXXX")"
 mode_home="$(mktemp -d "${TMPDIR:-/tmp}/codex-perm-mode.XXXXXX")"
 link_home="$(mktemp -d "${TMPDIR:-/tmp}/codex-perm-link.XXXXXX")"
@@ -85,6 +87,7 @@ sandbox_home=""
 cleanup() {
   rm -rf "$fresh" "$preserved" "$readonly_home" "$managed_home" "$invalid_home" \
     "$custom_home" "$false_root_home" "$same_name_home" "$managed_ro_home" \
+    "$managed_same_home" "$readonly_req_home" \
     "$legacy_home" "$mode_home" "$link_home" "$startup_home" ${sandbox_home:+"$sandbox_home"}
 }
 trap cleanup EXIT
@@ -225,6 +228,33 @@ else
   fail "managed read-only configuration caused a user config write"
 fi
 
+mkdir -p "$managed_same_home/.codex" "$managed_same_home/src"
+cat > "$managed_same_home/.codex/managed_config.toml" << 'EOF'
+default_permissions = "gce-workspace"
+
+[permissions.gce-workspace]
+extends = ":read-only"
+EOF
+if ! run_provision "$managed_same_home" > /dev/null 2> "$managed_same_home/err"; then
+  fail "managed same-name inherited denial aborted provisioning"
+elif [[ ! -e "$managed_same_home/.codex/config.toml" ]] && grep -Fq 'skip:' "$managed_same_home/err"; then
+  pass "managed same-name inherited denial generates no user permission config"
+else
+  fail "managed same-name inherited denial wrote a user permission config"
+fi
+
+mkdir -p "$readonly_req_home/.codex" "$readonly_req_home/src"
+cat > "$readonly_req_home/.codex/requirements.toml" << 'EOF'
+allowed_sandbox_modes = ["read-only"]
+EOF
+if ! run_provision "$readonly_req_home" > /dev/null 2> "$readonly_req_home/err"; then
+  fail "read-only-only requirements aborted provisioning"
+elif [[ ! -e "$readonly_req_home/.codex/config.toml" ]] && grep -Fq 'skip:' "$readonly_req_home/err"; then
+  pass "read-only-only requirements generate no user permission config"
+else
+  fail "read-only-only requirements wrote a user permission config"
+fi
+
 mkdir -p "$legacy_home/.codex" "$legacy_home/src"
 cat > "$legacy_home/.codex/config.toml" << 'EOF'
 sandbox_mode = "workspace-write"
@@ -297,7 +327,8 @@ startup_script="$startup_home/startup.sh"
   printf 'provision_codex_permissions\n'
   printf 'echo installed-cursor\n'
 } > "$startup_script"
-mkdir -p "$startup_home/conflict/.codex" "$startup_home/conflict/src" "$startup_home/fresh/src"
+mkdir -p "$startup_home/conflict/.codex" "$startup_home/conflict/src" "$startup_home/fresh/src" \
+  "$startup_home/managed/.codex" "$startup_home/managed/src"
 cat > "$startup_home/conflict/.codex/config.toml" << 'EOF'
 default_permissions = "team-lock"
 [permissions.team-lock]
@@ -327,6 +358,21 @@ PY
   pass "concatenated startup provisions only after Codex install"
 else
   fail "concatenated startup call order was wrong"
+fi
+cat > "$startup_home/managed/.codex/managed_config.toml" << 'EOF'
+default_permissions = "gce-workspace"
+
+[permissions.gce-workspace]
+extends = ":read-only"
+EOF
+HOME="$startup_home/managed" CODEX_HOME="$startup_home/managed/.codex" bash "$startup_script" > "$startup_home/managed.out" 2> "$startup_home/managed.err"
+if grep -Fq 'installed-codex' "$startup_home/managed.out" \
+  && grep -Fq 'installed-cursor' "$startup_home/managed.out" \
+  && [[ ! -e "$startup_home/managed/.codex/config.toml" ]] \
+  && grep -Fq 'skip:' "$startup_home/managed.err"; then
+  pass "concatenated startup continues after a managed-profile skip"
+else
+  fail "concatenated startup stopped or wrote config over a managed profile"
 fi
 
 if command -v codex > /dev/null 2>&1 && codex --version 2> /dev/null | grep -Fq '0.174.0'; then

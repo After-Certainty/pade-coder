@@ -122,6 +122,38 @@ def allowed_profiles(requirements: dict):
     return {name for name, allowed in table.items() if allowed is True}
 
 
+def allowed_sandbox_modes(requirements: dict):
+    modes = requirements.get("allowed_sandbox_modes")
+    if isinstance(modes, list):
+        return {str(mode) for mode in modes}
+    return None
+
+
+def requirements_block_profile(requirements: dict) -> str | None:
+    modes = allowed_sandbox_modes(requirements)
+    if modes is not None and "workspace-write" not in modes:
+        return "requirements do not allow workspace-write"
+    allowlist = allowed_profiles(requirements)
+    if allowlist is not None and PROFILE not in allowlist:
+        return "requirements deny the template permission profile"
+    permissions = requirements.get("permissions")
+    if not isinstance(permissions, dict) or PROFILE not in permissions:
+        return None
+    profile = permissions[PROFILE]
+    if not isinstance(profile, dict):
+        return "requirements template profile is uncertain"
+    extends = profile.get("extends")
+    if extends not in {None, ":workspace"}:
+        return "requirements template profile inherits a different profile"
+    roots = profile.get("workspace_roots")
+    if isinstance(roots, dict) and roots.get(src_root) is False:
+        return "requirements disable the src workspace root"
+    extra = set(profile) - {"description", "extends", "workspace_roots", "network"}
+    if extra or (roots is not None and not isinstance(roots, dict)):
+        return "requirements template profile is uncertain"
+    return None
+
+
 def network_allowed(managed: dict, requirements: dict) -> bool:
     for source in (requirements, managed):
         workspace = source.get("sandbox_workspace_write")
@@ -244,14 +276,12 @@ original = config_path.read_text(encoding="utf-8") if config_path.is_file() else
 existing = load_toml(config_path) if config_path.is_file() else {}
 existing_mode = config_path.stat().st_mode if config_path.is_file() else None
 network = network_allowed(managed, requirements)
-allowlist = allowed_profiles(requirements)
+blocked = requirements_block_profile(requirements)
 
-if managed.get("sandbox_mode") == "read-only" or managed.get("default_permissions") == ":read-only":
-    skip("managed configuration is read-only; left unchanged")
-if managed.get("default_permissions") not in {None, PROFILE}:
-    skip("managed permission profile left unchanged")
-if allowlist is not None and PROFILE not in allowlist:
-    skip("managed restrictions deny the template permission profile; left unchanged")
+if has_permission_config(managed):
+    skip("managed permission configuration left unchanged")
+if blocked:
+    skip(f"{blocked}; left unchanged")
 
 if has_permission_config(existing):
     if recognized_template_profile(existing, network):
