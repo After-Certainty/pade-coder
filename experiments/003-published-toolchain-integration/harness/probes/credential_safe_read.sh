@@ -28,7 +28,7 @@ test -f "$SESSION" || die "DevelopmentSession missing: $SESSION"
 test -f "$BINDINGS" || die "bindings missing: $BINDINGS"
 
 pade_v="$(pade --version)"
-[[ "$pade_v" == "pade version v0.4.2 ("* ]] || die "expected PADE v0.4.2, got: $pade_v"
+[[ "$pade_v" == "pade version v0.4.3 ("* ]] || die "expected PADE v0.4.3, got: $pade_v"
 
 pade validate -f "$SESSION" >/dev/null
 

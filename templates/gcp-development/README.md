@@ -89,21 +89,21 @@ Set when the template is configured (not per workspace):
 
 Installed at start (non-blocking for login):
 
-| Tool                                            | Mechanism                                     | Pin                                          |
-| ----------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
-| git, gh, jq, ripgrep, fd, tmux, build-essential | apt                                           | Debian packages                              |
-| curl, unzip, xz-utils, pkg-config               | apt                                           | Debian packages                              |
-| Mise                                            | SHA-pinned binary + Bash activation           | `v2026.11.15` (self-update disabled)         |
-| Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                 | see [`scripts/mise.toml`](scripts/mise.toml) |
-| Go                                              | Shared SHA-pinned tarball                     | `1.27.4`                                     |
-| Codex CLI                                       | SHA-pinned release                            | `0.174.0`                                    |
-| Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`) | `2026.12.04-3564be9`                         |
-| rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release         | `v0.6.3`                                     |
-| rc-pade                                         | Always-on SHA-pinned release sync unit        | `v0.1.0`                                     |
-| PADE Consumer                                   | Registry module override                      | `v0.4.2`                                     |
-| Docker + Compose                                | Optional apt (official Docker repo)           | when `enable_docker`                         |
-| code-server                                     | Registry module `1.6.0`                       | install `4.123.0`                            |
-| VS Code Web                                     | Registry module `2.0.0`                       | commit `fd90a6de…`                           |
+| Tool                                            | Mechanism                                                 | Pin                                          |
+| ----------------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| git, gh, jq, ripgrep, fd, tmux, build-essential | apt                                                       | Debian packages                              |
+| curl, unzip, xz-utils, pkg-config               | apt                                                       | Debian packages                              |
+| Mise                                            | SHA-pinned binary + Bash activation                       | `v2026.11.15` (self-update disabled)         |
+| Node.js (+ npm), Python, pnpm, uv               | Mise lockfile                                             | see [`scripts/mise.toml`](scripts/mise.toml) |
+| Go                                              | Shared SHA-pinned tarball                                 | `1.27.4`                                     |
+| Codex CLI                                       | SHA-pinned release plus workspace-user permission profile | `0.174.0`                                    |
+| Cursor Agent CLI                                | SHA-pinned release (`cursor-agent` / `agent`)             | `2026.12.04-3564be9`                         |
+| rc-cli (`rc`)                                   | SHA-pinned Runtime Conditions release                     | `v0.6.3`                                     |
+| rc-pade                                         | Always-on SHA-pinned release sync unit                    | `v0.1.0`                                     |
+| PADE Consumer                                   | Registry module override                                  | `v0.4.3`                                     |
+| Docker + Compose                                | Optional apt (official Docker repo)                       | when `enable_docker`                         |
+| code-server                                     | Registry module `1.6.0`                                   | install `4.123.0`                            |
+| VS Code Web                                     | Registry module `2.0.0`                                   | commit `fd90a6de…`                           |
 
 Registry modules are used for region, published PADE, and optional browser IDEs.
 Mise, language runtimes, Codex, Cursor Agent, `rc`, `rc-pade`, and host Docker
@@ -118,6 +118,23 @@ verification and is not treated as equivalent to the Exp016 handoff verifier
 
 Personal tokens and provider credentials are not embedded. Authenticate
 interactively for `gh`, Codex, and Cursor Agent as needed.
+
+After the Codex binary is installed, the development startup script provisions
+workspace-user Codex 0.174.0 permissions in `$CODEX_HOME/config.toml`
+(`$HOME/.codex` by default). A fresh config selects the template-owned
+`gce-workspace` permission profile, which extends `:workspace`, adds `$HOME/src`
+as a workspace root, and enables command network access so GCE metadata and
+PADE can run inside the sandbox. The provisioner keeps
+`approval_policy = "on-request"` when unset, preserves existing model, login,
+approval, and project preferences, and does not write `auth.json`. It does not
+set `danger-full-access` or an approval bypass. Existing user or managed permission configurations that are not the recognized
+template-owned profile are left unchanged, including managed same-name profiles
+and read-only-only requirements. Startup prints a skip diagnostic and continues
+installing the other development tools. Config writes use a unique same-directory temp file, mode
+`0600` or a stricter existing mode, and an atomic replace. Managed
+`requirements.toml` and `managed_config.toml` restrictions stay in force. This
+configuration stays in the GCE template; the reusable Registry PADE module does
+not install Codex or write Codex permissions.
 
 ## Operations
 
@@ -154,18 +171,19 @@ module "pade" {
   version = "1.0.0"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.2"
+  pade_version        = "v0.4.3"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = var.pade_broker_capabilities # forced [] when RC enabled
 }
 ```
 
-`pade_version = "v0.4.2"` is an intentional security override relative to the
-Registry module's published default (`v0.4.1`) and Exp016's live-proven Consumer
-pin. Consumer-side dogfood (2026-12-06) and the Experiment 003 final harness
-(2026-12-07) proved authorize/deny with `v0.4.2` and closed the remaining live
-acceptance gates.
+`pade_version = "v0.4.3"` is an intentional override relative to the Registry
+module's published default (`v0.4.1`). Historical Experiment 003 live acceptance
+used `v0.4.2`. A separate 2026-12-12 `gcp-dev` dogfood proved GCE identity
+detection and authorize/deny with `v0.4.3` against the currently deployed
+broker. Codex and Cursor Agent on this template use the same GCE runtime
+identity; neither agent is a PADE identity provider.
 
 `modules/rc-pade-bindings` remains git-pinned (not published to the Registry):
 

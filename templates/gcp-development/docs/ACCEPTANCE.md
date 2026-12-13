@@ -22,15 +22,42 @@ After startup scripts finish:
 - [ ] `node --version` / `npm --version` / `python --version` / `pnpm --version` / `uv --version`
 - [ ] `go version` reports `go1.27.4` (shared checksummed toolchain)
 - [ ] `codex --version`
+- [ ] Codex workspace permissions: `$HOME/.codex/config.toml` selects the template `gce-workspace` profile that can write `$HOME/src`, reach GCE metadata, and run `pade`, without `danger-full-access` or an approval bypass. Existing `auth.json`, model, approval preferences, custom profiles, and managed restrictions remain. See the Codex permission note below.
 - [ ] `cursor-agent --version` and `agent --version`
 - [ ] `rc --version` reports `v0.6.3` (always-on, RC bindings off)
 - [ ] `rc-pade --version` reports `v0.1.0` (always-on, RC bindings off)
-- [ ] `pade --version` reports `v0.4.2` (Registry module with template override)
+- [ ] `pade --version` reports `v0.4.3` (Registry module with template override)
 - [ ] `tmux -V` / `jq --version` / `rg --version` / `fd --version`
 - [ ] With Docker enabled: `docker version` and `docker compose version`
 - [ ] With Docker disabled: `docker` not required / not installed
 - [ ] Interactive Bash has Mise on `PATH` (`type node`, `type python`)
 - [ ] Cursor and Codex CLIs accept interactive login (no embedded credentials)
+
+## Codex permission provisioning
+
+This PR does not recreate a fresh GCE workspace. Deterministic coverage is
+`./tests/codex_permissions.sh`, which is also invoked from `./tests/run.sh`.
+The false-root sandbox probe creates `outside-work` before `cd`, requires the
+`cd` to succeed, and asserts the probe cwd. Fresh user configs are not written
+when a managed permission profile already exists or requirements allow only
+read-only mode.
+
+On the existing `gcp-dev` host, Codex 0.174.0 sandbox probes used an isolated
+`CODEX_HOME` and did not rewrite the live user config or `auth.json`:
+
+- A config that only set legacy `sandbox_mode = "workspace-write"` plus
+  `[sandbox_workspace_write]` did not make `codex sandbox` writable and did not
+  allow GCE metadata HTTP.
+- The provisioned `gce-workspace` profile allowed a write under the test
+  `$HOME/src`, denied a write outside that root, returned HTTP 200 for the GCE
+  metadata hostname endpoint, and ran `pade --version`.
+- `codex doctor` on the live session still reports the already-present user
+  config. That live file is not the fresh-workspace provisioned result.
+
+A newly created workspace from this template still needs the live checklist
+above after the development startup script finishes. Until that recreate
+happens, treat the isolated-home sandbox probes as host evidence, not as a
+fresh-workspace acceptance pass.
 
 ## Coder access and egress
 

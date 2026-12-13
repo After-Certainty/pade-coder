@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Credential-safe GitHub write denial probe (broker HTTP 403; child not run).
 #
-# Never performs an actual GitHub write. Requires the released PADE v0.4.2
+# Never performs an actual GitHub write. Requires the released PADE v0.4.3
 # broker resolve-denied diagnostic with http 403 — not a loose digit match.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ test -f "$BINDINGS" || die "bindings missing: $BINDINGS"
 grep -q 'github.repo.write' "$BINDINGS" || die "write capability not locally bound (configured ≠ allowed)"
 
 pade_v="$(pade --version)"
-[[ "$pade_v" == "pade version v0.4.2 ("* ]] || die "expected PADE v0.4.2, got: $pade_v"
+[[ "$pade_v" == "pade version v0.4.3 ("* ]] || die "expected PADE v0.4.3, got: $pade_v"
 
 umask 077
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/exp003-write.XXXXXX")"
@@ -71,7 +71,7 @@ if printf '%s\n' "$safe_err" | grep -Eqi 'not bound|unbound|no binding|capabilit
   die "capability unbound locally — not a broker authorization denial"
 fi
 
-# Require the released PADE v0.4.2 diagnostic shape (not a bare "403" digit).
+# Require the released PADE v0.4.3 diagnostic shape (not a bare "403" digit).
 # Observed live: capability "github.repo.write": resolve failed: broker resolve denied (http 403)
 if ! printf '%s\n' "$safe_err" | grep -Eq \
   'resolve failed: broker resolve denied \(http 403\)'; then

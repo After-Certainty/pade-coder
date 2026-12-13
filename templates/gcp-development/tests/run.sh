@@ -22,7 +22,7 @@ active_templates=(scripts/*.tftpl)
 
 printf '== shell script analysis ==\n'
 if command -v shellcheck > /dev/null 2>&1; then
-  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh tests/rc_pade_install.sh tests/rc_verify.sh; then
+  if shellcheck -s bash "${active_scripts[@]}" tests/run.sh tests/install_release.sh tests/rc_pade_install.sh tests/rc_verify.sh tests/codex_permissions.sh; then
     pass "shellcheck on scripts and tests"
   else
     fail "shellcheck on scripts or tests"
@@ -333,10 +333,10 @@ else
   fail "Go 1.27.4 pin missing"
 fi
 
-if rg -n 'pade_version\s*=\s*"v0\.4\.2"' pade.tf > /dev/null; then
-  pass "template overrides PADE Consumer to v0.4.2"
+if rg -n 'pade_version\s*=\s*"v0\.4\.3"' pade.tf > /dev/null; then
+  pass "template overrides PADE Consumer to v0.4.3"
 else
-  fail "pade_version must be v0.4.2 in the maintained template"
+  fail "pade_version must be v0.4.3 in the maintained template"
 fi
 
 if rg -n 'rc_input_ext_common_b64|rc_input_ext_env_b64|rc_input_ext_ga_b64' pade.tf; then
@@ -362,6 +362,23 @@ if rg -n 'rc_cli_version=0\.6\.3' scripts/development.sh > /dev/null \
   pass "rc-cli v0.6.3 and rc-pade v0.1.0 release pins present"
 else
   fail "rc-cli / rc-pade version pins missing or drifted"
+fi
+
+printf '== Codex permission provisioning ==\n'
+if rg -n 'scripts/codex-permissions.sh' development.tf > /dev/null \
+  && rg -n 'provision_codex_permissions' scripts/development.sh > /dev/null \
+  && ! rg -n 'BASH_SOURCE' scripts/codex-permissions.sh > /dev/null \
+  && awk '/ln -sfn "\$codex_dir\/bin\/codex"/ {codex=NR} /provision_codex_permissions/ {prov=NR} /cursor_version=/ {cursor=NR} END {exit !(codex && prov && cursor && codex < prov && prov < cursor)}' scripts/development.sh \
+  && ! rg -n 'default_permissions|gce-workspace|codex-permissions' ../../modules/pade > /dev/null; then
+  pass "Codex permissions stay in the GCE template startup path"
+else
+  fail "Codex permission provisioning missing from the template or leaked into the Registry module"
+fi
+
+if bash tests/codex_permissions.sh; then
+  pass "Codex permission provisioning regressions"
+else
+  fail "Codex permission provisioning regressions failed"
 fi
 
 printf '== install_release smoke ==\n'

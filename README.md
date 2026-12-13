@@ -39,9 +39,11 @@ verification, authorized `github.repo.read`, and broker-denied
 The PADE module is published in the public Coder Registry as
 `registry.coder.com/after-certainty/pade/coder` version `1.0.0`
 ([coder/registry#1166](https://github.com/coder/registry/pull/1166)).
-The in-repo PADE module default is now Consumer **`v0.4.2`** (live-verified
-against the GCE broker via Experiment 003 dogfood). Published Registry package
-`1.0.0` still ships default `v0.4.1` until a subsequent Registry republish.
+The in-repo PADE module default is now Consumer **`v0.4.3`**. Live GCE/broker
+authorize/deny with this pin was observed on `gcp-dev` on 2026-12-12. Historical
+Experiment 003 live acceptance remains recorded against **`v0.4.2`**. Published
+Registry package `1.0.0` still ships default `v0.4.1` until a subsequent
+Registry republish.
 `rc-cli` and `rc-pade` install modules are prepared in-repo but not yet
 submitted upstream.
 
@@ -110,14 +112,14 @@ module "pade" {
   version = "1.0.0"
 
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.2"
+  pade_version        = "v0.4.3"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = ["github.repo.read"]
 }
 ```
 
-Direct Git installation uses the in-repo default Consumer `v0.4.2`:
+Direct Git installation uses the in-repo default Consumer `v0.4.3`:
 
 ```tf
 module "pade" {
@@ -224,7 +226,7 @@ Do **not** submit upstream Registry PRs from this workstream yet. Remaining
 steps after merge and Experiment 003 acceptance findings:
 
 1. Republish PADE to the Coder Registry with a new module version whose default
-   Consumer is `v0.4.2`.
+   Consumer is `v0.4.3`.
 2. Submit `modules/rc-cli` and `modules/rc-pade` as new Registry modules
    (frontmatter, icons, Apache-2.0, tests green).
 3. Hold `modules/rc-pade-bindings` Registry publication and any substantive

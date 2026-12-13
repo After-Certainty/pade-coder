@@ -42,10 +42,10 @@ module "pade" {
   version = "1.0.0"
 
   agent_id = coder_agent.main.id
-  # v0.4.2: security-only Go 1.26.11 bump preferred over Exp016's live-proven v0.4.1.
+  # v0.4.3: identity-discovery Consumer preferred over Exp016's live-proven v0.4.1.
   # Registry module default remains v0.4.1 until a later Registry republish.
-  # Live GCE/broker re-proof with v0.4.2 is an Experiment 003 acceptance gate.
-  pade_version        = "v0.4.2"
+  # Keep broker_identity = "gce"; do not switch the GCE path to identity auto.
+  pade_version        = "v0.4.3"
   broker_endpoint     = var.pade_broker_endpoint
   broker_identity     = "gce"
   broker_capabilities = local.pade_capabilities

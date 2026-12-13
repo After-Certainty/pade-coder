@@ -48,7 +48,7 @@ Do not rewrite those archives to match this operational template.
 
 ## Compatibility notes
 
-- PADE Consumer is pinned to **`v0.4.2`** in this template (security-only bump vs Exp016's live-proven `v0.4.1`). The published Registry module default remains `v0.4.1` until a later Registry republish. Consumer-side dogfood on 2026-12-06 proved authorize/deny with `v0.4.2`; Experiment 003 still has open gates (see below).
+- PADE Consumer is pinned to **`v0.4.3`** in this template. The published Registry module default remains `v0.4.1` until a later Registry republish. Historical Experiment 003 live acceptance used `v0.4.2`. A 2026-12-12 `gcp-dev` dogfood proved GCE authorize/deny with `v0.4.3`.
 - `broker_identity = "gce"` is unchanged.
 - Broker authorization and production broker deployment are out of scope; do not change them from this template.
 - Persistent disks from old workspaces are not migrated automatically; clone data explicitly if needed.
