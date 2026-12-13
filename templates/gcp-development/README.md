@@ -127,14 +127,14 @@ as a workspace root, and enables command network access so GCE metadata and
 PADE can run inside the sandbox. The provisioner keeps
 `approval_policy = "on-request"` when unset, preserves existing model, login,
 approval, and project preferences, and does not write `auth.json`. It does not
-set `danger-full-access` or an approval bypass. Custom profiles, managed
-defaults, explicit denials, and legacy sandbox exclusions are left unchanged;
-startup reports a conflict instead of widening them. Config writes use a unique
-same-directory temp file, mode `0600` or a stricter existing mode, and an
-atomic replace. Managed `requirements.toml` and `managed_config.toml`
-restrictions stay in force. This configuration stays in the GCE template; the
-reusable Registry PADE module does not install Codex or write Codex
-permissions.
+set `danger-full-access` or an approval bypass. Existing permission
+configurations that are not the recognized template-owned profile are left
+unchanged; startup prints a skip diagnostic and continues installing the other
+development tools. Config writes use a unique same-directory temp file, mode
+`0600` or a stricter existing mode, and an atomic replace. Managed
+`requirements.toml` and `managed_config.toml` restrictions stay in force. This
+configuration stays in the GCE template; the reusable Registry PADE module does
+not install Codex or write Codex permissions.
 
 ## Operations
 

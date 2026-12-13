@@ -1,5 +1,5 @@
 # Idempotent Codex 0.174.0 workspace-user permission provisioning.
-# Concatenated into the Coder development startup script. Safe to source or run.
+# Function-only fragment for the concatenated Coder development startup script.
 # Does not read or write auth.json, and does not relax managed restrictions.
 # shellcheck shell=bash
 
@@ -20,6 +20,12 @@ import tomllib
 from pathlib import Path
 
 PROFILE = "gce-workspace"
+PERMISSION_KEYS = {
+    "sandbox_mode",
+    "default_permissions",
+    "permissions",
+    "sandbox_workspace_write",
+}
 home = Path(sys.argv[1]).expanduser()
 codex_home = Path(os.environ.get("CODEX_HOME", str(home / ".codex"))).expanduser()
 config_path = codex_home / "config.toml"
@@ -32,9 +38,9 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def conflict(message: str) -> None:
-    print(f"codex permissions: conflict: {message}", file=sys.stderr)
-    raise SystemExit(1)
+def skip(message: str) -> None:
+    print(f"codex permissions: skip: {message}", file=sys.stderr)
+    raise SystemExit(0)
 
 
 def load_toml(path: Path) -> dict:
@@ -43,9 +49,9 @@ def load_toml(path: Path) -> dict:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        fail("refusing to rewrite invalid or unreadable TOML")
+        skip("existing TOML is invalid or unreadable; left unchanged")
     if not isinstance(data, dict):
-        fail("TOML document must contain a table")
+        skip("existing TOML is not a table; left unchanged")
     return data
 
 
@@ -116,33 +122,43 @@ def allowed_profiles(requirements: dict):
     return {name for name, allowed in table.items() if allowed is True}
 
 
-def allowed_sandbox_modes(requirements: dict):
-    modes = requirements.get("allowed_sandbox_modes")
-    if isinstance(modes, list):
-        return {str(mode) for mode in modes}
-    return None
-
-
-def network_forbidden(managed: dict, requirements: dict) -> bool:
+def network_allowed(managed: dict, requirements: dict) -> bool:
     for source in (requirements, managed):
         workspace = source.get("sandbox_workspace_write")
         if isinstance(workspace, dict) and workspace.get("network_access") is False:
-            return True
+            return False
         permissions = source.get("permissions")
         if isinstance(permissions, dict):
             profile = permissions.get(PROFILE)
             if isinstance(profile, dict):
                 network = profile.get("network")
                 if isinstance(network, dict) and network.get("enabled") is False:
-                    return True
-    return False
+                    return False
+    return True
 
 
-def legacy_restrictions(config: dict) -> bool:
-    legacy = config.get("sandbox_workspace_write")
-    if not isinstance(legacy, dict):
+def has_permission_config(config: dict) -> bool:
+    return any(key in config for key in PERMISSION_KEYS)
+
+
+def recognized_template_profile(config: dict, network: bool) -> bool:
+    if config.get("default_permissions") != PROFILE:
         return False
-    return legacy.get("exclude_tmpdir_env_var") is True or legacy.get("exclude_slash_tmp") is True
+    if "sandbox_mode" in config or "sandbox_workspace_write" in config:
+        return False
+    permissions = config.get("permissions")
+    if not isinstance(permissions, dict):
+        return False
+    profile = permissions.get(PROFILE)
+    if not isinstance(profile, dict) or profile.get("extends") != ":workspace":
+        return False
+    roots = profile.get("workspace_roots")
+    if not isinstance(roots, dict) or roots.get(src_root) is not True:
+        return False
+    net = profile.get("network")
+    if not isinstance(net, dict) or net.get("enabled") is not network:
+        return False
+    return True
 
 
 def desired_mode(existing_mode: int | None) -> int:
@@ -169,10 +185,10 @@ def atomic_write(path: Path, text: str, original: str | None, mode: int) -> None
         tomllib.loads(rendered)
         if path.exists() or path.is_symlink():
             if path.is_symlink() or not path.is_file():
-                fail("config.toml must be a regular file")
+                skip("config.toml is not a regular file; left unchanged")
             current = path.read_text(encoding="utf-8")
             if original is None or current != original:
-                fail("config.toml changed during provisioning")
+                skip("config.toml changed during provisioning; left unchanged")
         os.replace(tmp_name, path)
         tmp_name = None
         os.chmod(path, mode)
@@ -191,113 +207,61 @@ def atomic_write(path: Path, text: str, original: str | None, mode: int) -> None
                 pass
 
 
-def ensure_template_profile(config: dict, network: bool) -> None:
-    permissions = config.setdefault("permissions", {})
-    if not isinstance(permissions, dict):
-        fail("permissions must be a table")
-    profile = permissions.setdefault(PROFILE, {})
-    if not isinstance(profile, dict):
-        fail("template permission profile must be a table")
-    if "extends" not in profile:
-        profile["extends"] = ":workspace"
-    roots = profile.setdefault("workspace_roots", {})
-    if not isinstance(roots, dict):
-        fail("template workspace_roots must be a table")
-    if src_root in roots and roots[src_root] is False:
-        conflict("template profile explicitly disables the src workspace root")
-    if src_root not in roots:
-        roots[src_root] = True
-    net = profile.setdefault("network", {})
-    if not isinstance(net, dict):
-        fail("template network table must be a table")
-    if network:
-        if "enabled" not in net:
-            net["enabled"] = True
-    elif net.get("enabled") is True:
-        conflict("managed restrictions deny network access")
-    elif "enabled" not in net:
-        net["enabled"] = False
-
-
-def apply(config: dict, managed: dict, requirements: dict) -> dict:
+def fresh_config(config: dict, managed: dict, network: bool) -> dict:
     updated = copy.deepcopy(config)
-    allowlist = allowed_profiles(requirements)
-    modes = allowed_sandbox_modes(requirements)
-    managed_default = managed.get("default_permissions")
-    managed_mode = managed.get("sandbox_mode")
-    user_mode = updated.get("sandbox_mode")
-    user_default = updated.get("default_permissions")
-
-    if managed_mode == "read-only" or managed_default == ":read-only":
-        conflict("managed configuration is read-only")
-    if user_mode in {"read-only", "danger-full-access"}:
-        return updated
-    if user_default and user_default != PROFILE:
-        conflict("existing permission profile left unchanged")
-    if managed_default and managed_default != PROFILE and not user_default:
-        conflict("managed permission profile left unchanged")
-    if legacy_restrictions(updated) or legacy_restrictions(managed):
-        conflict("legacy sandbox exclusions cannot be migrated safely")
-    if isinstance(updated.get("permissions"), dict) and user_default != PROFILE:
-        if updated["permissions"] and user_default != PROFILE:
-            conflict("existing permission profiles left unchanged")
-
     if "approval_policy" not in updated and "approval_policy" not in managed:
         updated["approval_policy"] = "on-request"
-
-    network = not network_forbidden(managed, requirements)
-    legacy = updated.get("sandbox_workspace_write")
-    extra_roots = []
-    if isinstance(legacy, dict):
-        if legacy.get("network_access") is False:
-            network = False
-        extra_roots = [root for root in (legacy.get("writable_roots") or []) if isinstance(root, str)]
-
-    if allowlist is not None and PROFILE not in allowlist:
-        conflict("managed restrictions deny the template permission profile")
-    if modes is not None and user_default is None and user_mode in {None, "workspace-write"}:
-        if "workspace-write" not in modes and allowlist is None:
-            conflict("managed restrictions deny workspace-write")
-
     updated["default_permissions"] = PROFILE
-    ensure_template_profile(updated, network)
-    for root in extra_roots:
-        roots = updated["permissions"][PROFILE].setdefault("workspace_roots", {})
-        if root not in roots:
-            roots[root] = True
-        elif roots[root] is False:
-            conflict("legacy writable root is explicitly disabled")
-    if updated.get("sandbox_mode") in {None, "workspace-write"}:
-        updated.pop("sandbox_mode", None)
-        updated.pop("sandbox_workspace_write", None)
+    permissions = updated.setdefault("permissions", {})
+    permissions[PROFILE] = {
+        "extends": ":workspace",
+        "workspace_roots": {src_root: True},
+        "network": {"enabled": network},
+    }
     return updated
 
 
 if auth_path.exists() and (auth_path.is_symlink() or not auth_path.is_file()):
-    fail("auth.json exists but is not a regular file")
+    skip("auth.json is not a regular file; left unchanged")
 
 if config_path.exists() or config_path.is_symlink():
     if config_path.is_symlink() or not config_path.is_file():
-        fail("config.toml must be a regular file")
+        skip("config.toml is not a regular file; left unchanged")
 
 managed = {}
 for path in (Path("/etc/codex/managed_config.toml"), codex_home / "managed_config.toml"):
     if path.is_symlink():
-        fail("managed config must be a regular file")
+        skip("managed config is not a regular file; left unchanged")
     managed = deep_merge(managed, load_toml(path))
 
 requirements = {}
 for path in (Path("/etc/codex/requirements.toml"), codex_home / "requirements.toml"):
     if path.is_symlink():
-        fail("requirements must be a regular file")
+        skip("requirements are not a regular file; left unchanged")
     requirements = deep_merge(requirements, load_toml(path))
 
 original = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
 existing = load_toml(config_path) if config_path.is_file() else {}
 existing_mode = config_path.stat().st_mode if config_path.is_file() else None
-updated = apply(existing, managed, requirements)
-mode = desired_mode(existing_mode)
+network = network_allowed(managed, requirements)
+allowlist = allowed_profiles(requirements)
 
+if managed.get("sandbox_mode") == "read-only" or managed.get("default_permissions") == ":read-only":
+    skip("managed configuration is read-only; left unchanged")
+if managed.get("default_permissions") not in {None, PROFILE}:
+    skip("managed permission profile left unchanged")
+if allowlist is not None and PROFILE not in allowlist:
+    skip("managed restrictions deny the template permission profile; left unchanged")
+
+if has_permission_config(existing):
+    if recognized_template_profile(existing, network):
+        updated = existing
+    else:
+        skip("existing Codex permission configuration left unchanged")
+else:
+    updated = fresh_config(existing, managed, network)
+
+mode = desired_mode(existing_mode)
 codex_home.mkdir(mode=0o700, parents=True, exist_ok=True)
 if updated == existing and config_path.is_file():
     if desired_mode(existing_mode) != stat.S_IMODE(existing_mode):
@@ -311,8 +275,3 @@ else:
     print("codex permissions: updated")
 PY
 }
-
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  set -euo pipefail
-  provision_codex_permissions
-fi

@@ -367,6 +367,8 @@ fi
 printf '== Codex permission provisioning ==\n'
 if rg -n 'scripts/codex-permissions.sh' development.tf > /dev/null \
   && rg -n 'provision_codex_permissions' scripts/development.sh > /dev/null \
+  && ! rg -n 'BASH_SOURCE' scripts/codex-permissions.sh > /dev/null \
+  && awk '/ln -sfn "\$codex_dir\/bin\/codex"/ {codex=NR} /provision_codex_permissions/ {prov=NR} /cursor_version=/ {cursor=NR} END {exit !(codex && prov && cursor && codex < prov && prov < cursor)}' scripts/development.sh \
   && ! rg -n 'default_permissions|gce-workspace|codex-permissions' ../../modules/pade > /dev/null; then
   pass "Codex permissions stay in the GCE template startup path"
 else
